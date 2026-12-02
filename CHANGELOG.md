@@ -2,7 +2,7 @@
 
 All notable changes to tgsweep are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-02
 
 ### Added
 
@@ -69,7 +69,8 @@ The first release on PyPI. Version 0.2.0 was never released: builds with that nu
 - Nothing is deleted until you select chats and type the number of messages and reactions to delete.
 - The deletion log `logs/actions.jsonl` holds chat and message numbers, no texts.
 
-[Unreleased]: https://github.com/umbrella-at/tgsweep/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/umbrella-at/tgsweep/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/umbrella-at/tgsweep/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/umbrella-at/tgsweep/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/umbrella-at/tgsweep/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/umbrella-at/tgsweep/compare/v0.1.1...v0.3.0

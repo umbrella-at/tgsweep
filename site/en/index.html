@@ -406,6 +406,12 @@ You are signed out on this computer.</pre></div>
     <summary>Will it find my old reactions?</summary>
     <p>It looks for reactions only in messages from the last 90 days: to find your reaction, it has to go through the chat message by message, and that is slow. Your own messages and comments it finds from any time.</p>
   </details>
+  <details id="left-groups">
+    <summary>I left a group, and my messages are still there</summary>
+    <p>The main run does not see them: it searches the groups you are in now. For the groups you left there is a separate command:</p>
+    <div class="cmd"><code>tgsweep --left</code><button type="button" class="copy">Copy</button></div>
+    <p>Telegram gives the list of those groups only through a data export request, so tgsweep asks first. If you signed in recently, Telegram asks you to confirm it: a "Data export request" message comes to the Telegram chat on your phone, press Allow there. In public groups your messages are deleted without joining again. In private ones tgsweep only shows how many are left: they can be deleted once you rejoin the group by invitation.</p>
+  </details>
   <details>
     <summary>What if I close the window in the middle of deleting?</summary>
     <p>What was deleted stays deleted, and the program finds the rest on the next run. It is better to press <kbd>Ctrl</kbd>+<kbd>C</kbd>: it finishes the current request and stops.</p>

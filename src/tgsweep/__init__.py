@@ -1,3 +1,3 @@
 """tgsweep: delete your own Telegram messages from the chats you pick."""
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"
