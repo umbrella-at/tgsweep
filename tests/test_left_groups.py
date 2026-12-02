@@ -18,18 +18,30 @@ pytestmark = pytest.mark.anyio
 CYRILLIC = re.compile(r"[А-Яа-яЁё]")
 
 
-class LeftUI(ScriptedUI):
-    """The scripted run, plus the question about the export, whose safe answer is no."""
+EXPORT_QUESTION = ("Запросить экспорт", "Request the export")
+AGAIN_QUESTION = ("Нажали «Разрешить»?", "Pressed Allow?")
 
-    def __init__(self, *, export=True, **kw):
+
+class LeftUI(ScriptedUI):
+    """The scripted run, plus the questions about the export.
+
+    export answers whether to request it; again holds the answers to "Pressed Allow? Request the list
+    again?" in turn (running out of them fails the test instead of asking forever); every other
+    question is the sign-out one.
+    """
+
+    def __init__(self, *, export=True, again=(), **kw):
         super().__init__(**kw)
         self.export = export
+        self.again = list(again)
         self.yes_no_asked: list[tuple[str, bool]] = []
 
     async def yes_no(self, question, default):
         self.yes_no_asked.append((question, default))
-        if default is False:  # only the export question defaults to no
+        if question.startswith(EXPORT_QUESTION):
             return self.export
+        if question.startswith(AGAIN_QUESTION):
+            return self.again.pop(0)
         return not self.keep_login
 
 
@@ -73,9 +85,9 @@ async def test_open_groups_are_cleaned_without_joining_and_closed_ones_only_show
     ui = LeftUI()
     assert await run_left(client, ui, laptop) == 0
 
-    # Asked first, with no as the default, after saying that Telegram may want the export confirmed.
+    # Asked first, with no as the default, after saying how Telegram may want the export confirmed.
     assert [default for _, default in ui.yes_no_asked] == [False]
-    assert "экспорт" in ui.text and "подтвердить такой запрос" in ui.text
+    assert "экспорт" in ui.text and "Telegram попросит подтвердить запрос" in ui.text
 
     # Only the open group with my messages is offered, counted by the messages found: the service one is not.
     assert ui.rows == ["Open club: 3 сообщения"]
@@ -111,17 +123,6 @@ async def test_no_to_the_export_question_opens_nothing(laptop):
     assert client.takeouts == [] and client.requests == [] and client.delete_calls == []
     assert ("takeout", {"megagroups": True, "channels": True}) not in client.calls
     assert "Ничего не удалено." in ui.text
-
-
-async def test_an_export_waiting_for_confirmation_is_explained_not_a_crash(laptop):
-    client, w = left_world()
-    client.takeout_delay = 3600
-    ui = LeftUI()
-    assert await run_left(client, ui, laptop) == 0
-    assert "подтвердить запрос на экспорт" in ui.text and "1 ч" in ui.text and "tgsweep --left" in ui.text
-    assert "Ничего не удалено." in ui.text
-    assert client.takeouts == [] and client.session.takeout_id is None
-    assert client.delete_calls == [] and ui.rows is None
 
 
 async def test_a_failed_search_still_finishes_the_export(laptop):
@@ -279,3 +280,109 @@ async def test_the_left_run_does_not_point_to_itself(laptop, monkeypatch):
     ui = OrderUI()
     assert await cli.run(args(left=True), laptop, ui, client_factory=factory_for(client, [])) == 0
     assert HINT["ru"] not in ui.events and HINT["en"] not in ui.events
+
+
+# --- the export waits for Allow on the phone --------------------------------------
+
+CONFIRM = {
+    "ru": "Telegram ждёт подтверждения. Откройте Telegram на телефоне, в чате «Telegram» найдите сообщение "
+          "о запросе на экспорт данных (Data export request) и нажмите внизу «Разрешить» (Allow).",
+    "en": 'Telegram is waiting for your confirmation. Open Telegram on your phone, find the "Data export request" '
+          "message in the Telegram chat and press Allow at the bottom.",
+}
+NOT_YET = {"ru": "Telegram ещё не получил подтверждение.", "en": "Telegram has not got the confirmation yet."}
+AGAIN = {"ru": "Нажали «Разрешить»? Запросить список ещё раз?", "en": "Pressed Allow? Request the list again?"}
+LOSES = {
+    "ru": "Если выйти сейчас, подтверждение пропадёт: Telegram привязывает его к этому входу.",
+    "en": "If you sign out now, the confirmation is lost: Telegram ties it to this sign-in.",
+}
+
+
+def cli_env(monkeypatch):
+    monkeypatch.setenv("TGSWEEP_API_ID", "4242")
+    monkeypatch.setenv("TGSWEEP_API_HASH", "0123456789abcdef0123456789abcdef")
+
+
+async def test_the_export_note_says_where_to_press_allow(laptop):
+    client, w = left_world()
+    ui = LeftUI(export=False)
+    await run_left(client, ui, laptop)
+    assert "Если вы вошли недавно, Telegram попросит подтвердить запрос" in ui.text
+    assert "с кнопкой «Разрешить» (Allow) внизу. Нажать её нужно в Telegram на телефоне." in ui.text
+
+
+async def test_allow_pressed_after_the_delay_goes_on_in_the_same_run(laptop):
+    client, w = left_world()
+    client.takeout_delay, client.takeout_delay_times = 86400, 1
+    ui = LeftUI(again=[True])
+    assert await run_left(client, ui, laptop) == 0
+    assert ui.lines.count(CONFIRM["ru"]) == 1
+    assert NOT_YET["ru"] not in ui.lines
+    assert [q for q, _ in ui.yes_no_asked if q == AGAIN["ru"]] == [AGAIN["ru"]]
+    assert (AGAIN["ru"], True) in ui.yes_no_asked  # yes is the default: they come back after pressing Allow
+    # Asked twice for the export, one session opened and finished; the groups are found and cleaned.
+    assert [name for name, _ in client.calls].count("takeout") == 2
+    assert client.takeouts == [{"megagroups": True, "channels": True}]
+    assert client.takeouts_finished == [True]
+    assert "Групп, из которых вы вышли: 3." in ui.text
+    assert ui.rows == ["Open club: 3 сообщения"]
+    assert client.ids_in(w["open"]) == sorted([w["theirs"], w["joined"]])
+    assert "Готово. Удалено сообщений: 3" in ui.text
+
+
+async def test_a_second_delay_says_only_that_the_confirmation_has_not_come(laptop):
+    client, w = left_world()
+    client.takeout_delay, client.takeout_delay_times = 86400, 2
+    ui = LeftUI(again=[True, True])
+    assert await run_left(client, ui, laptop) == 0
+    assert ui.lines.count(CONFIRM["ru"]) == 1
+    assert ui.lines.count(NOT_YET["ru"]) == 1
+    assert ui.lines.index(CONFIRM["ru"]) < ui.lines.index(NOT_YET["ru"])
+    assert [q for q, _ in ui.yes_no_asked].count(AGAIN["ru"]) == 2
+    assert client.takeouts == [{"megagroups": True, "channels": True}]
+    assert client.ids_in(w["open"]) == sorted([w["theirs"], w["joined"]])
+
+
+async def test_no_after_the_delay_deletes_nothing_and_keeps_the_sign_in_by_default(laptop, monkeypatch):
+    cli_env(monkeypatch)
+    client, w = left_world()
+    client.takeout_delay = 86400
+    ui = OrderUI(again=[False], keep_login=True)
+    assert await cli.run(args(left=True), laptop, ui, client_factory=factory_for(client, [])) == 0
+    assert client.takeouts == [] and client.delete_calls == []
+    assert client.ids_in(w["open"]) == sorted(w["mine_open"] + [w["theirs"], w["joined"]])
+    later = ("Ничего не удалено. Подтвердить можно и позже: нажмите «Разрешить» и снова запустите tgsweep --left "
+             "на этом компьютере. Если Telegram на телефоне нет, через 24 ч можно запросить список снова "
+             "с этого компьютера, не выходя из аккаунта.")
+    assert later in ui.lines
+    # The sign-out question defaults to no, right after the line on why.
+    sign_out = [(q, d) for q, d in ui.yes_no_asked if q.startswith("Выйти из аккаунта")]
+    assert [d for _, d in sign_out] == [False]
+    assert ui.events.index(LOSES["ru"]) == ui.events.index(sign_out[0][0]) - 1
+    assert client.authorized  # kept: the confirmation stays usable
+
+
+@pytest.mark.parametrize("left", [False, True], ids=["main run", "left run"])
+async def test_without_a_pending_export_signing_out_stays_the_default(laptop, monkeypatch, left):
+    cli_env(monkeypatch)
+    client, w = left_world()
+    ui = OrderUI(pick=lambda rows: [])
+    assert await cli.run(args(left=left), laptop, ui, client_factory=factory_for(client, [])) == 0
+    sign_out = [d for q, d in ui.yes_no_asked if q.startswith("Выйти из аккаунта")]
+    assert sign_out == [True]
+    assert LOSES["ru"] not in ui.events
+
+
+async def test_the_confirmation_dialogue_in_english(laptop, monkeypatch):
+    i18n.set_lang("en")
+    cli_env(monkeypatch)
+    client, w = left_world()
+    client.takeout_delay = 3600
+    ui = OrderUI(again=[True, False], keep_login=True)
+    assert await cli.run(args(left=True), laptop, ui, client_factory=factory_for(client, [])) == 0
+    assert CONFIRM["en"] in ui.lines and NOT_YET["en"] in ui.lines and LOSES["en"] in ui.lines
+    assert [q for q, _ in ui.yes_no_asked].count(AGAIN["en"]) == 2
+    assert "you can request the list again from this computer in 1 h, without signing out." in ui.text
+    assert "If you signed in recently, Telegram asks you to confirm it" in ui.text
+    shown = ui.lines + ui.questions + [q for q, _ in ui.yes_no_asked] + [s for s in ui.status if s]
+    assert [line for line in shown if CYRILLIC.search(line)] == []

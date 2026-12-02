@@ -65,6 +65,7 @@ class FakeClient:
         self.left: list[types.Channel] = []
         self.left_page = 2  # chats per GetLeftChannels answer, small so that paging is tested
         self.takeout_delay: int | None = None  # TAKEOUT_INIT_DELAY: the export must be confirmed in the app
+        self.takeout_delay_times: int | None = None  # how many requests get the delay; None: every one
         self.takeouts: list[dict] = []  # the flags of every export session opened
         self.takeouts_finished: list[bool] = []  # success flag of every export session finished
         self.search_errors: dict[int, Exception] = {}  # peer id -> error of iter_messages there
@@ -477,7 +478,9 @@ class FakeTakeout:
             raise ValueError("Can't send a takeout request while another takeout for the current session "
                              "still not been finished yet.")
         self.client.calls.append(("takeout", dict(self.flags)))
-        if self.client.takeout_delay is not None:
+        if self.client.takeout_delay is not None and self.client.takeout_delay_times != 0:
+            if self.client.takeout_delay_times is not None:
+                self.client.takeout_delay_times -= 1  # the owner pressed Allow in the meantime
             raise errors.TakeoutInitDelayError(request=None, capture=self.client.takeout_delay)
         self.client.takeouts.append(dict(self.flags))
         self.client.session.takeout_id = 77

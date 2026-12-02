@@ -14,7 +14,7 @@ from telethon import TelegramClient, errors
 from telethon.errors import RPCError
 
 from . import __version__, i18n, signin
-from .app import UI, Stopper, sweep, sweep_left
+from .app import UI, LeftRun, Stopper, sweep, sweep_left
 from .errors import ConfigError
 from .home import Home, default_root, load_credentials, parse_credentials, save_credentials, shown_path
 from .i18n import t
@@ -128,16 +128,22 @@ async def run(args: argparse.Namespace, home: Home, ui: UI, *, client_factory: C
     try:
         if not await client.is_user_authorized():
             raise ConfigError(t("login_incomplete"))
+        left = LeftRun()
         try:
-            run_one = sweep_left if args.left else sweep
-            code = await run_one(client, ui, home, stopper=stopper)
+            if args.left:
+                code = await sweep_left(client, ui, home, stopper=stopper, run=left)
+            else:
+                code = await sweep(client, ui, home, stopper=stopper)
         except SESSION_LOST_ERRORS:
             await forget(client, home)
             ui.say(t("login_expired"))
             return 1
         if not args.left:
             ui.say(t("left_hint"))
-        if await ui.yes_no(t("ask_sign_out"), default=True):
+        # An export still waiting for Allow belongs to this sign-in: signing out would throw it away.
+        if left.export_unconfirmed:
+            ui.say(t("left_sign_out_loses_confirmation"))
+        if await ui.yes_no(t("ask_sign_out"), default=not left.export_unconfirmed):
             await log_out_here(client, home, ui)
         else:
             ui.say(t("login_kept", root=shown_path(home.root)))

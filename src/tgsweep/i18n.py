@@ -112,10 +112,13 @@ TEXTS: dict[str, dict[str, str]] = {
     # --- app: groups you left (tgsweep --left) ---
     "left_export_note": {
         "ru": "Список групп, из которых вы вышли, Telegram отдаёт только по запросу на экспорт данных. "
-        "Иногда Telegram просит подтвердить такой запрос в приложении. "
+        "Если вы вошли недавно, Telegram попросит подтвердить запрос: пришлёт в чат «Telegram» сообщение "
+        "о запросе на экспорт данных (Data export request) с кнопкой «Разрешить» (Allow) внизу. "
+        "Нажать её нужно в Telegram на телефоне. "
         "tgsweep только читает список и ищет в группах ваши сообщения. Каналы из списка не открываются.",
         "en": "Telegram gives the list of groups you left only through a data export request. "
-        "Sometimes Telegram asks you to confirm such a request in the app. "
+        'If you signed in recently, Telegram asks you to confirm it: it sends a "Data export request" message '
+        "to the Telegram chat with an Allow button at the bottom, to be pressed in Telegram on your phone. "
         "tgsweep only reads the list and looks for your messages in the groups. Channels in the list are not opened.",
     },
     "left_ask_export": {
@@ -130,13 +133,31 @@ TEXTS: dict[str, dict[str, str]] = {
         "ru": "Получаю список групп, из которых вы вышли: {read}",
         "en": "Getting the list of groups you left: {read}",
     },
-    "left_export_delay": {
-        "ru": "Telegram пока не выдал список: он просит подтвердить запрос на экспорт данных. "
-        "Подтвердите его в приложении Telegram или подождите {duration}. "
-        "Потом запустите tgsweep --left снова. Ничего не удалено.",
-        "en": "Telegram has not given the list yet: it asks you to confirm the data export request. "
-        "Confirm it in the Telegram app or wait {duration}. "
-        "Then run tgsweep --left again. Nothing was deleted.",
+    "left_export_confirm": {
+        "ru": "Telegram ждёт подтверждения. Откройте Telegram на телефоне, в чате «Telegram» найдите сообщение "
+        "о запросе на экспорт данных (Data export request) и нажмите внизу «Разрешить» (Allow).",
+        "en": 'Telegram is waiting for your confirmation. Open Telegram on your phone, find the "Data export request" '
+        "message in the Telegram chat and press Allow at the bottom.",
+    },
+    "left_export_not_yet": {
+        "ru": "Telegram ещё не получил подтверждение.",
+        "en": "Telegram has not got the confirmation yet.",
+    },
+    "left_ask_again": {
+        "ru": "Нажали «Разрешить»? Запросить список ещё раз?",
+        "en": "Pressed Allow? Request the list again?",
+    },
+    "left_export_later": {
+        "ru": "Ничего не удалено. Подтвердить можно и позже: нажмите «Разрешить» и снова запустите tgsweep --left "
+        "на этом компьютере. Если Telegram на телефоне нет, через {duration} можно запросить список снова "
+        "с этого компьютера, не выходя из аккаунта.",
+        "en": "Nothing was deleted. You can confirm later: press Allow and run tgsweep --left again on this computer. "
+        "If you have no Telegram on a phone, you can request the list again from this computer in {duration}, "
+        "without signing out.",
+    },
+    "left_sign_out_loses_confirmation": {
+        "ru": "Если выйти сейчас, подтверждение пропадёт: Telegram привязывает его к этому входу.",
+        "en": "If you sign out now, the confirmation is lost: Telegram ties it to this sign-in.",
     },
     "left_groups": {"ru": "Групп, из которых вы вышли: {count}.", "en": "Groups you left: {count}."},
     "left_skipped_creator": {

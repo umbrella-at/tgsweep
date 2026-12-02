@@ -11,6 +11,7 @@ import math
 import signal
 import threading
 from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator, Protocol
 
@@ -230,6 +231,17 @@ async def sweep(
     )
 
 
+@dataclass
+class LeftRun:
+    """What a --left run leaves for the end of the program.
+
+    export_unconfirmed: Telegram still waits for the export to be confirmed. The confirmation belongs to
+    this sign-in, so signing out now would throw it away: the sign-out question then defaults to no.
+    """
+
+    export_unconfirmed: bool = False
+
+
 async def sweep_left(
     client,
     ui: UI,
@@ -239,13 +251,17 @@ async def sweep_left(
     now: Callable[[], datetime] = _utcnow,
     sleep: Sleep = asyncio.sleep,
     stopper: Stopper | None = None,
+    run: LeftRun | None = None,
 ) -> int:
     """`tgsweep --left`: your messages in the groups you left, of any age. Returns the process exit code.
 
     Telegram gives the list of those groups only through a data export request, so the run asks
-    first and says that Telegram may want the request confirmed in the app. Public groups are cleaned without joining
-    them again; private ones are only counted: Telegram lets you delete there once you are back.
+    first and says how Telegram may want the request confirmed. When it does, the run says where to
+    press Allow and asks again in the same session: the confirmation is tied to this sign-in.
+    Public groups are cleaned without joining them again; private ones are only counted: Telegram
+    lets you delete there once you are back.
     """
+    run = run if run is not None else LeftRun()
     policy = policy or Policy()
     stopper = stopper or Stopper()
     me = await client.get_me()
@@ -259,15 +275,24 @@ async def sweep_left(
         return 0
 
     ui.say(t("left_searching"))
-    try:
-        scan = await cleanup.find_left_groups(
-            client, me.id, now=now(), sleep=sleep, progress=lambda p: ui.progress(left_scan_line(p)),
-        )
-    except cleanup.ExportNotReady as exc:
-        ui.say(t("left_export_delay", duration=duration(exc.seconds)))
-        return 0
-    finally:
-        ui.progress(None)
+    told = False
+    while True:
+        try:
+            scan = await cleanup.find_left_groups(
+                client, me.id, now=now(), sleep=sleep, progress=lambda p: ui.progress(left_scan_line(p)),
+            )
+            break
+        except cleanup.ExportNotReady as exc:
+            ui.progress(None)
+            # Telegram waits for Allow on the phone: say where once, then only that it has not come yet.
+            ui.say(t("left_export_not_yet") if told else t("left_export_confirm"))
+            told = True
+            if not await ui.yes_no(t("left_ask_again"), default=True):
+                ui.say(t("left_export_later", duration=duration(exc.seconds)))
+                run.export_unconfirmed = True
+                return 0
+        finally:
+            ui.progress(None)
     ui.say(t("left_groups", count=scan.groups))
     if scan.created:
         ui.say(t("left_skipped_creator", count=scan.created))

@@ -136,7 +136,7 @@ tgsweep
 6. Everything selected is deleted in one go, with pauses so that Telegram does not limit your account. The bottom line shows how much is deleted already. If Telegram asks to wait, tgsweep waits and says so. Ctrl+C stops after the current request, and the rest will be found on the next run.
 7. At the end tgsweep offers to sign out on this computer. It is safer: the session file opens your whole account.
 
-Groups you have already left: `tgsweep --left`. Telegram gives their list only through a data export request, so tgsweep asks first. Sometimes Telegram asks you to confirm such a request in the app, and then tgsweep says what to do. In public groups your messages are deleted without joining again. In private ones tgsweep only shows how many are left: they can be deleted once you rejoin the group by invitation. Channels in that list are not opened.
+Groups you have already left: `tgsweep --left`. Telegram gives their list only through a data export request, so tgsweep asks first. If you signed in recently, Telegram asks you to confirm it: a "Data export request" message comes to the Telegram chat on your phone, press Allow there and come back to tgsweep, it goes on by itself. In public groups your messages are deleted without joining again. In private ones tgsweep only shows how many are left: they can be deleted once you rejoin the group by invitation. Channels in that list are not opened.
 
 To sign out later: `tgsweep --logout`. You can also end the session in Telegram itself: Settings > Devices > the tgsweep session > Terminate Session.
 
