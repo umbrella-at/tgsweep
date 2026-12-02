@@ -318,7 +318,7 @@ async def test_status_line_is_removed_when_the_search_fails(laptop):
 
 
 def args(**kw):
-    return argparse.Namespace(**{"code": False, "logout": False, **kw})
+    return argparse.Namespace(**{"code": False, "logout": False, "left": False, **kw})
 
 
 def factory_for(client, made):

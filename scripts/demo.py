@@ -184,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
         client = build_world(lang, datetime.now(timezone.utc))
         cli.sweep = paced_sweep
         ui = cli.terminal_ui(home)
-        args = argparse.Namespace(code=False, logout=False)
+        args = argparse.Namespace(code=False, logout=False, left=False)
         try:
             return asyncio.run(cli.run(args, home, ui, client_factory=factory_for(client)))
         except (KeyboardInterrupt, EOFError):

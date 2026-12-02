@@ -140,6 +140,7 @@ def values() -> dict[str, object]:
         "email": "m***@example.com", "url": "https://fragment.com/login_code/7", "where": t("sent_app"),
         "after": t("code_within", seconds=60), "way": t("way_sms"), "seconds": 60,
         "hours": 1, "rest": 5, "a": "TGSWEEP_API_ID", "b": "TGSWEEP_API_HASH", "value": "english", "count": 2,
+        "groups": i18n.plural(3, "group_in"),
     }
 
 
@@ -351,7 +352,7 @@ async def run_on_terminal(lang: str, root, monkeypatch, columns: int = 80, lines
     term = Terminal(columns, lines)
     with create_pipe_input() as pipe:
         ui = KeyedUI(term, pipe, [DOWN * 3 + ENTER, " " + DOWN + " " + ENTER, "53" + ENTER, ENTER], whole=[str(root)])
-        args = argparse.Namespace(code=False, logout=False)
+        args = argparse.Namespace(code=False, logout=False, left=False)
         assert await cli.run(args, home, ui, client_factory=demo.factory_for(client)) == 0
     return ui
 

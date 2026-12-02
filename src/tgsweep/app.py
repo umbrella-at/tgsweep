@@ -224,6 +224,90 @@ async def sweep(
             ui.say(t("nothing_older", days=plural(retention, "day_older")))
         return 0
 
+    return await _pick_and_delete(
+        client, ui, home, plan, found, policy, me_id=me.id, reaction_state=reaction_state,
+        save_state=lambda: home.save_state(reaction_state), sleep=sleep, stopper=stopper,
+    )
+
+
+async def sweep_left(
+    client,
+    ui: UI,
+    home: Home,
+    *,
+    policy: Policy | None = None,
+    now: Callable[[], datetime] = _utcnow,
+    sleep: Sleep = asyncio.sleep,
+    stopper: Stopper | None = None,
+) -> int:
+    """`tgsweep --left`: your messages in the groups you left, of any age. Returns the process exit code.
+
+    Telegram gives the list of those groups only through a data export request, so the run asks
+    first and says that Telegram may want the request confirmed in the app. Public groups are cleaned without joining
+    them again; private ones are only counted: Telegram lets you delete there once you are back.
+    """
+    policy = policy or Policy()
+    stopper = stopper or Stopper()
+    me = await client.get_me()
+    if me is None or me.bot:
+        ui.say(t("not_personal"))
+        return 1
+    ui.say(t("account", name=_name(me)))
+    ui.say(t("left_export_note"))
+    if not await ui.yes_no(t("left_ask_export"), default=False):
+        ui.say(t("nothing_deleted"))
+        return 0
+
+    ui.say(t("left_searching"))
+    try:
+        scan = await cleanup.find_left_groups(
+            client, me.id, now=now(), sleep=sleep, progress=lambda p: ui.progress(left_scan_line(p)),
+        )
+    except cleanup.ExportNotReady as exc:
+        ui.say(t("left_export_delay", duration=duration(exc.seconds)))
+        return 0
+    finally:
+        ui.progress(None)
+    ui.say(t("left_groups", count=scan.groups))
+    if scan.created:
+        ui.say(t("left_skipped_creator", count=scan.created))
+    if scan.unreadable:
+        ui.say(t("left_unreadable", groups=plural(scan.unreadable, "group_in")))
+    if scan.closed:
+        ui.say("\n".join([t("left_closed")] + [f"  {row(target)}" for target in scan.closed]))
+
+    found = scan.plan.targets
+    if not found:
+        ui.say(t("left_nothing_open"))
+        return 0
+    return await _pick_and_delete(
+        client, ui, home, scan.plan, found, policy, me_id=me.id, reaction_state={}, save_state=lambda: None,
+        sleep=sleep, stopper=stopper,
+    )
+
+
+def left_scan_line(p: ScanProgress) -> str:
+    """The search in the groups you left: the same line as the main search, with groups instead of chats."""
+    if p.phase == "dialogs":
+        return t("left_scan_list", read=p.read)
+    return scan_line(p)
+
+
+async def _pick_and_delete(
+    client,
+    ui: UI,
+    home: Home,
+    plan: Plan,
+    found: list[Target],
+    policy: Policy,
+    *,
+    me_id: int,
+    reaction_state: dict[str, int],
+    save_state: Callable[[], None],
+    sleep: Sleep,
+    stopper: Stopper,
+) -> int:
+    """The owner ticks chats and types the count; only then the deletion runs, and the report follows."""
     picked = await ui.pick(t("pick_chats"), [row(target) for target in found])
     if not picked:
         ui.say(t("none_picked"))
@@ -246,8 +330,8 @@ async def sweep(
     with stopper.armed(ui.say):
         try:
             outcome = await cleanup.apply_in_batches(
-                client, plan, chosen, policy, me_id=me.id, journal=journal, reaction_state=reaction_state,
-                save_state=lambda: home.save_state(reaction_state), sleep=sleep, should_stop=stopper,
+                client, plan, chosen, policy, me_id=me_id, journal=journal, reaction_state=reaction_state,
+                save_state=save_state, sleep=sleep, should_stop=stopper,
                 progress=lambda p: ui.progress(apply_line(p)),
             )
         finally:

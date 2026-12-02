@@ -418,6 +418,115 @@ async def build_plan(
     )
 
 
+# --- groups you left ---------------------------------------------------------
+
+
+class ExportNotReady(Exception):
+    """Telegram wants the export request confirmed in the app first, or a wait of `seconds`."""
+
+    def __init__(self, seconds: int):
+        super().__init__(seconds)
+        self.seconds = seconds
+
+
+@dataclass
+class LeftScan:
+    """Own messages in the groups this account left. Ids only, like every other search."""
+
+    plan: Plan  # public groups: own messages are deleted there without joining again
+    closed: list[Target] = field(default_factory=list)  # private groups: Telegram refuses until you are back
+    groups: int = 0  # groups in Telegram's list of chats you left; channels are not counted
+    unreadable: int = 0  # groups whose search Telegram refused
+    created: int = 0  # groups you created yourself: skipped, as in the main run
+
+
+def is_public(entity) -> bool:
+    """A group with a public link: Telegram lets a former member delete their own messages there."""
+    return bool(getattr(entity, "username", None) or getattr(entity, "usernames", None))
+
+
+async def find_left_groups(
+    client,
+    me_id: int,
+    *,
+    now: datetime,
+    sleep: Sleep = asyncio.sleep,
+    progress: Callable[[ScanProgress], None] | None = None,
+) -> LeftScan:
+    """Find my regular messages, of any age, in the groups this account left.
+
+    Telegram lists the chats you left (channels.getLeftChannels) only inside a data export
+    (takeout) session, and Telegram may want such a request confirmed in the app before
+    it opens one. The session only reads: the list and the search in each group.
+    It is finished here, also when the search fails, before the owner picks anything; the
+    deletion runs on the ordinary session through delete_own, without joining the group.
+    Channels and anything else in the list are never opened: only groups that pass
+    guards.assert_readable. Service messages ("joined the group") are not collected.
+    Raises ExportNotReady when Telegram wants the export confirmed first.
+    """
+    current = ScanProgress("dialogs")
+
+    def tell(**changes) -> None:
+        nonlocal current
+        current = dataclasses.replace(current, **changes)
+        if progress is not None:
+            progress(current)
+
+    async def waited(seconds: float) -> None:
+        phase = current.phase
+        tell(phase="waiting", wait_s=seconds)
+        await sleep(seconds)
+        tell(phase=phase, wait_s=0.0)
+
+    # An earlier run could not finish its export session (the network dropped while closing it):
+    # Telethon keeps its id in the session file and refuses to open a new one until it is finished.
+    if client.session.takeout_id is not None:
+        await client.end_takeout(success=False)
+    scan = LeftScan(Plan(secrets.token_urlsafe(8), now, 0, now, []))
+    tell()
+    try:
+        async with client.takeout(finalize=True, megagroups=True, channels=True) as export:
+            listed: dict[int, object] = {}
+            while True:
+                offset = len(listed)
+                result = await flood_retry(
+                    lambda: export(functions.channels.GetLeftChannelsRequest(offset=offset)), sleep=waited
+                )
+                fresh = [c for c in result.chats if c.id not in listed]
+                if not fresh:
+                    break
+                for chat in fresh:
+                    listed[chat.id] = chat
+                tell(read=len(listed))
+            groups = [c for c in listed.values() if guards.chat_kind(c) == "megagroup"]
+            for index, entity in enumerate(groups, start=1):
+                guards.assert_readable(entity, me_id)
+                scan.groups += 1
+                # Your own group is skipped whole, as in the main run: never searched, never emptied.
+                if guards.is_creator(entity):
+                    scan.created += 1
+                    continue
+                target = Target(entity, guards.peer_id(entity), guards.display_title(entity), "megagroup")
+                found_before = sum(len(t.message_ids) for t in scan.plan.targets + scan.closed)
+                tell(phase="messages", chat=index, chats=len(groups), title=target.title, read=0, found=found_before)
+                try:
+                    target.message_ids = await collect_own_ids(
+                        export, entity, now, sleep=waited, on_read=lambda n: tell(read=n, found=found_before + n),
+                    )
+                except SESSION_LOST_ERRORS:
+                    raise
+                except errors.FloodWaitError:
+                    raise
+                except errors.RPCError:
+                    scan.unreadable += 1
+                    continue
+                if target.message_ids:
+                    (scan.plan.targets if is_public(entity) else scan.closed).append(target)
+    except errors.TakeoutInitDelayError as exc:
+        raise ExportNotReady(exc.seconds) from None
+    return scan
+
+
 def keep_empty_scans(plan: Plan, reaction_state: dict[str, int]) -> None:
     """Chats whose reaction scan found nothing keep its position, ticked or not: the next search starts there.
 

@@ -14,7 +14,7 @@ from telethon import TelegramClient, errors
 from telethon.errors import RPCError
 
 from . import __version__, i18n, signin
-from .app import UI, Stopper, sweep
+from .app import UI, Stopper, sweep, sweep_left
 from .errors import ConfigError
 from .home import Home, default_root, load_credentials, parse_credentials, save_credentials, shown_path
 from .i18n import t
@@ -129,11 +129,14 @@ async def run(args: argparse.Namespace, home: Home, ui: UI, *, client_factory: C
         if not await client.is_user_authorized():
             raise ConfigError(t("login_incomplete"))
         try:
-            code = await sweep(client, ui, home, stopper=stopper)
+            run_one = sweep_left if args.left else sweep
+            code = await run_one(client, ui, home, stopper=stopper)
         except SESSION_LOST_ERRORS:
             await forget(client, home)
             ui.say(t("login_expired"))
             return 1
+        if not args.left:
+            ui.say(t("left_hint"))
         if await ui.yes_no(t("ask_sign_out"), default=True):
             await log_out_here(client, home, ui)
         else:
@@ -219,6 +222,7 @@ def parser() -> argparse.ArgumentParser:
     options.add_argument("-h", "--help", action="help", help=t("help_help"))
     options.add_argument("--code", action="store_true", help=t("help_code"))
     options.add_argument("--logout", action="store_true", help=t("help_logout"))
+    options.add_argument("--left", action="store_true", help=t("help_left"))
     options.add_argument("--lang", choices=i18n.LANG_CHOICES, help=t("help_lang"))
     options.add_argument("--version", action="version", version=f"tgsweep {__version__}", help=t("help_version"))
     return p

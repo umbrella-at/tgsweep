@@ -61,6 +61,14 @@ class FakeClient:
         # Chats this session has no access hash for yet: only their public username resolves them.
         self.uncached_ids: set[int] = set()
         self.omit_ids: set[int] = set()  # ids Telegram silently drops from channels.GetMessages
+        # Groups and channels this account left: channels.GetLeftChannels lists them, only inside an export.
+        self.left: list[types.Channel] = []
+        self.left_page = 2  # chats per GetLeftChannels answer, small so that paging is tested
+        self.takeout_delay: int | None = None  # TAKEOUT_INIT_DELAY: the export must be confirmed in the app
+        self.takeouts: list[dict] = []  # the flags of every export session opened
+        self.takeouts_finished: list[bool] = []  # success flag of every export session finished
+        self.search_errors: dict[int, Exception] = {}  # peer id -> error of iter_messages there
+        self.session = SimpleNamespace(takeout_id=None)
         # Saved Messages and the service chat are always in the dialog list.
         self.saved = self.me
         self.service_user = types.User(id=777000, first_name="Telegram", access_hash=2, verified=True, support=True)
@@ -124,6 +132,18 @@ class FakeClient:
             creator=creator,
         )
         self._register(entity, dialog=True)
+        return entity
+
+    def add_left(
+        self, channel_id: int, title: str, *, username: str | None = None, broadcast: bool = False,
+        creator: bool = False,
+    ) -> types.Channel:
+        """A group (or channel) this account left: not in the dialogs, listed only by GetLeftChannels."""
+        entity = self.add_channel(
+            channel_id, title, username=username, broadcast=broadcast, creator=creator, dialog=False
+        )
+        entity.left = True
+        self.left.append(entity)
         return entity
 
     def link(self, channel: types.Channel, discussion: types.Channel) -> None:
@@ -295,6 +315,9 @@ class FakeClient:
                                "search": search, "limit": limit})
         )
         self._maybe_fail("iter_messages")
+        error = self.search_errors.get(utils.get_peer_id(entity))
+        if error is not None:
+            raise error
         chat = self.chat_of(entity)
         sender = self._sender(from_user)
         msgs = sorted(chat.messages.values(), key=lambda m: m.id, reverse=not reverse)
@@ -374,6 +397,17 @@ class FakeClient:
                     owner.messages.pop(msg_id, None)
         return [types.messages.AffectedMessages(pts=1, pts_count=len(ids))]
 
+    # --- data export (takeout) ------------------------------------------
+
+    def takeout(self, finalize=True, **flags):
+        return FakeTakeout(self, finalize, flags)
+
+    async def end_takeout(self, success):
+        self.calls.append(("end_takeout", {"success": success}))
+        self.takeouts_finished.append(success)
+        self.session.takeout_id = None
+        return True
+
     # --- raw requests ----------------------------------------------------
 
     async def __call__(self, request):
@@ -415,9 +449,65 @@ class FakeClient:
                 )
                 updates.append(types.UpdateMessageReactions(peer=msg.peer_id, msg_id=msg_id, reactions=full))
             return types.Updates(updates=updates, users=[], chats=[], date=NOW, seq=0)
+        if isinstance(request, functions.channels.GetLeftChannelsRequest):
+            raise errors.TakeoutRequiredError(request=request)
         if isinstance(request, functions.account.GetAuthorizationsRequest):
             return types.account.Authorizations(authorization_ttl_days=180, authorizations=list(self.authorizations))
         if isinstance(request, functions.account.ResetAuthorizationRequest):
             self.authorizations = [a for a in self.authorizations if a.hash != request.hash]
             return True
         raise AssertionError(f"unexpected request {name}")
+
+
+class FakeTakeout:
+    """Telethon's export session over the fake: the client's methods, and requests wrapped in the export.
+
+    Like Telegram, it lists the chats you left only here, and like Telethon, it finishes the session
+    on leaving the `async with` block, with success=False when the block raised.
+    """
+
+    def __init__(self, client: FakeClient, finalize: bool, flags: dict):
+        self.client = client
+        self.finalize = finalize
+        self.flags = flags
+        self.open = False
+
+    async def __aenter__(self):
+        if self.client.session.takeout_id is not None:
+            raise ValueError("Can't send a takeout request while another takeout for the current session "
+                             "still not been finished yet.")
+        self.client.calls.append(("takeout", dict(self.flags)))
+        if self.client.takeout_delay is not None:
+            raise errors.TakeoutInitDelayError(request=None, capture=self.client.takeout_delay)
+        self.client.takeouts.append(dict(self.flags))
+        self.client.session.takeout_id = 77
+        self.open = True
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        if self.finalize:
+            self.client.takeouts_finished.append(exc_type is None)
+            self.client.session.takeout_id = None
+        self.open = False
+        return False
+
+    def _check(self):
+        if not self.open:
+            raise ValueError("Takeout mode has not been initialized (are you calling outside of \"with\"?)")
+
+    async def __call__(self, request):
+        self._check()
+        if isinstance(request, functions.channels.GetLeftChannelsRequest):
+            self.client.requests.append(request)
+            self.client._maybe_fail("GetLeftChannelsRequest")
+            page = self.client.left[request.offset : request.offset + self.client.left_page]
+            return SimpleNamespace(chats=list(page), count=len(self.client.left))
+        return await self.client(request)
+
+    def iter_messages(self, *args, **kwargs):
+        self._check()
+        return self.client.iter_messages(*args, **kwargs)
+
+    async def get_messages(self, *args, **kwargs):
+        self._check()
+        return await self.client.get_messages(*args, **kwargs)

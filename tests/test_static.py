@@ -36,13 +36,16 @@ BANNED_METHODS = {
     "edit_permissions", "edit_admin", "send_read_acknowledge", "mark_read", "forward_to", "respond", "reply",
     "edit", "pin_message", "unpin_message", "pin", "unpin", "click", "download_media", "download_file",
     "download_profile_photo", "iter_download", "upload_file", "delete", "action", "edit_folder",
-    "delete_messages", "log_out", "inline_query", "sign_up", "edit_2fa", "takeout", "conversation",
+    "delete_messages", "log_out", "inline_query", "sign_up", "edit_2fa", "takeout", "end_takeout", "conversation",
 }
 
 # The only places where a banned method may appear, as (file, function, method).
 ALLOWED_PLACES = {
     ("tgsweep/cleanup.py", "delete_own", "delete_messages"),
     ("tgsweep/cli.py", "log_out_here", "log_out"),  # signs this computer out, nothing else
+    # A data export session, only to list the groups you left and search them; finished in the same function.
+    ("tgsweep/cleanup.py", "find_left_groups", "takeout"),
+    ("tgsweep/cleanup.py", "find_left_groups", "end_takeout"),
 }
 
 # Public TelegramClient methods the package may call at all.
@@ -50,6 +53,7 @@ ALLOWED_CLIENT_METHODS = {
     "connect", "disconnect", "is_user_authorized", "get_me", "get_entity", "iter_messages", "get_messages",
     "iter_dialogs", "iter_participants", "start", "on", "run_until_disconnected", "get_peer_id",
     "delete_messages", "send_message", "edit_message", "log_out", "is_connected", "sign_in", "qr_login",
+    "takeout", "end_takeout",
 }
 
 # Also banned as plain references (f = client.delete_messages, functools.partial(bot.send_message, ...)).
@@ -60,11 +64,13 @@ REFLECTION = ("__getattribute__", "methodcaller", "vars(", "__dict__", "import o
 ALLOWED_REQUESTS = {
     "GetFullChannelRequest", "GetFullChatRequest", "GetMessagesReactionsRequest", "SendReactionRequest",
     "GetAuthorizationsRequest", "ResetAuthorizationRequest", "SendCodeRequest", "ResendCodeRequest",
+    "GetLeftChannelsRequest",
 }
 REQUEST_PLACES = {
     "SendReactionRequest": {("tgsweep/cleanup.py", "remove_my_reaction")},
     "SendCodeRequest": {("tgsweep/signin.py", "request_code")},
     "ResendCodeRequest": {("tgsweep/signin.py", "code_login")},
+    "GetLeftChannelsRequest": {("tgsweep/cleanup.py", "find_left_groups")},
 }
 SPOT_CHECK_BANNED_REQUESTS = {
     "JoinChannelRequest", "LeaveChannelRequest", "ImportChatInviteRequest", "DeleteHistoryRequest",

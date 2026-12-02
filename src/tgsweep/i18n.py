@@ -109,6 +109,54 @@ TEXTS: dict[str, dict[str, str]] = {
         "en": "Stopped before the end. The rest will be found on the next run.",
     },
     "report_journal": {"ru": "Журнал без текстов сообщений: {path}", "en": "Log without message texts: {path}"},
+    # --- app: groups you left (tgsweep --left) ---
+    "left_export_note": {
+        "ru": "Список групп, из которых вы вышли, Telegram отдаёт только по запросу на экспорт данных. "
+        "Иногда Telegram просит подтвердить такой запрос в приложении. "
+        "tgsweep только читает список и ищет в группах ваши сообщения. Каналы из списка не открываются.",
+        "en": "Telegram gives the list of groups you left only through a data export request. "
+        "Sometimes Telegram asks you to confirm such a request in the app. "
+        "tgsweep only reads the list and looks for your messages in the groups. Channels in the list are not opened.",
+    },
+    "left_ask_export": {
+        "ru": "Запросить экспорт и искать ваши сообщения в группах, из которых вы вышли?",
+        "en": "Request the export and look for your messages in the groups you left?",
+    },
+    "left_searching": {
+        "ru": "Ищу ваши сообщения за всё время в группах, из которых вы вышли. Вступать в них заново не нужно.",
+        "en": "Looking for your messages of any age in the groups you left. You do not need to join them again.",
+    },
+    "left_scan_list": {
+        "ru": "Получаю список групп, из которых вы вышли: {read}",
+        "en": "Getting the list of groups you left: {read}",
+    },
+    "left_export_delay": {
+        "ru": "Telegram пока не выдал список: он просит подтвердить запрос на экспорт данных. "
+        "Подтвердите его в приложении Telegram или подождите {duration}. "
+        "Потом запустите tgsweep --left снова. Ничего не удалено.",
+        "en": "Telegram has not given the list yet: it asks you to confirm the data export request. "
+        "Confirm it in the Telegram app or wait {duration}. "
+        "Then run tgsweep --left again. Nothing was deleted.",
+    },
+    "left_groups": {"ru": "Групп, из которых вы вышли: {count}.", "en": "Groups you left: {count}."},
+    "left_skipped_creator": {
+        "ru": "Пропущено групп, которые вы создали сами: {count}.",
+        "en": "Groups you created yourself, skipped: {count}.",
+    },
+    "left_unreadable": {
+        "ru": "Telegram не дал искать в {groups}.",
+        "en": "Telegram did not allow a search in {groups}.",
+    },
+    "left_closed": {
+        "ru": "В закрытых группах остались ваши сообщения. Удалить их можно, только если вернуться "
+        "в группу по приглашению, поэтому здесь они только показаны:",
+        "en": "Your messages are still in private groups. They can be deleted only after you rejoin "
+        "the group by invitation, so they are only shown here:",
+    },
+    "left_nothing_open": {
+        "ru": "В открытых группах, из которых вы вышли, ваших сообщений нет. Ничего не удалено.",
+        "en": "None of your messages are in the public groups you left. Nothing was deleted.",
+    },
     # --- cli: the keys ---
     "creds_intro": {
         "ru": "Для работы нужны api_id и api_hash. Их выдаёт сам Telegram, это бесплатно:",
@@ -182,6 +230,14 @@ TEXTS: dict[str, dict[str, str]] = {
     "help_logout": {
         "ru": "выйти из аккаунта на этом компьютере и удалить файл входа",
         "en": "sign out on this computer and delete the session file",
+    },
+    "left_hint": {
+        "ru": "Ваши сообщения в группах, из которых вы вышли, ищет команда tgsweep --left.",
+        "en": "To find your messages in the groups you left, run tgsweep --left.",
+    },
+    "help_left": {
+        "ru": "найти и удалить ваши сообщения в группах, из которых вы вышли (через запрос на экспорт данных)",
+        "en": "find and delete your messages in the groups you left (through a data export request)",
     },
     "help_lang": {
         "ru": "язык программы: ru, en или auto (по языку системы). Выбор запоминается",
@@ -317,6 +373,7 @@ PLURALS: dict[str, dict[str, tuple[str, ...]]] = {
     "reaction": {"ru": ("реакция", "реакции", "реакций"), "en": ("reaction", "reactions")},
     "chat": {"ru": ("чат", "чата", "чатов"), "en": ("chat", "chats")},  # after «просмотрено»
     "chat_in": {"ru": ("чате", "чатах", "чатах"), "en": ("chat", "chats")},  # after «в»
+    "group_in": {"ru": ("группе", "группах", "группах"), "en": ("group", "groups")},  # after «в»
     "minute": {"ru": ("минуту", "минуты", "минут"), "en": ("minute", "minutes")},
     "day_older": {"ru": ("дня", "дней", "дней"), "en": ("day", "days")},  # after «старше»
 }
