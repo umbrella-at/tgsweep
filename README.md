@@ -15,6 +15,8 @@ Deletes your messages, comments on posts and reactions in the Telegram groups yo
 
 Step-by-step guide for Windows, macOS and Linux: https://tgsweep.atworks.dev/en/
 
+The story behind it: [article on dev.to](https://dev.to/umbrellaat/how-i-found-and-deleted-8000-of-my-old-telegram-group-messages-2o1j)
+
 What tgsweep never does:
 
 - never opens private chats, bots, Saved Messages or the Telegram service chat;

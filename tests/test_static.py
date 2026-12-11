@@ -812,13 +812,13 @@ WALLET_CAPTIONS = {
     "ru": {
         "TON и USDT в сети TON": "ton",
         "USDT в сети TRON (TRC-20)": "tron",
-        "USDT в сети Ethereum (ERC-20) и в сетях Arbitrum, BNB, Base и Polygon POS": "evm",
+        "USDT в сети Ethereum (ERC-20) и в сетях Arbitrum, BNB, Base и Polygon PoS": "evm",
         "Bitcoin": "bitcoin",
     },
     "en": {
         "TON and USDT on TON": "ton",
         "USDT on TRON (TRC-20)": "tron",
-        "USDT on Ethereum (ERC-20) and on Arbitrum, BNB, Base and Polygon POS": "evm",
+        "USDT on Ethereum (ERC-20) and on Arbitrum, BNB, Base and Polygon PoS": "evm",
         "Bitcoin": "bitcoin",
     },
 }

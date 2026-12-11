@@ -15,6 +15,8 @@
 
 Пошаговая инструкция для Windows, macOS и Linux: https://tgsweep.atworks.dev
 
+Как появилась программа: [статья на Хабре](https://habr.com/ru/articles/1114282/)
+
 Что tgsweep не делает никогда:
 
 - не открывает личные чаты, ботов, «Избранное» и служебный чат Telegram;
