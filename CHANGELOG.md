@@ -2,6 +2,12 @@
 
 All notable changes to tgsweep are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- README has a Support section, and PyPI shows a Funding link to the ways to support tgsweep on the website.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added

@@ -247,6 +247,17 @@ summary::after { content: "+"; flex: none; font-weight: 500; font-size: 1.3rem; 
 details[open] summary::after { content: "−"; }
 details p { padding: 0 2rem 1.2rem 0; max-width: 42rem; color: var(--soft); }
 
+/* Support: the FAQ above already leaves the space */
+.support { padding-block: 0 clamp(3rem, 7vw, 5.5rem); }
+.support > p { max-width: 42rem; }
+.support .actions { margin: 1.2rem 0 1.6rem; }
+.support .button { padding-block: 0.6rem; line-height: 1.35; }
+.wallet { font-weight: 600; margin: 1.3rem 0 0.4rem; }
+.support .cmd { margin-bottom: 0; }
+.support .aside { margin-top: 1.6rem; }
+/* An address breaks anywhere on a narrow screen: no <wbr> inside, so a copy is always whole. */
+.cmd code.addr { word-break: break-all; }
+
 /* Footer */
 .foot { padding-block: 0 3rem; font-size: 0.9rem; color: var(--soft); }
 .foot-in { border-top: 1px solid var(--line); padding-top: 2rem; }

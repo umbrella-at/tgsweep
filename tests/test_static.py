@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import ast
+import base64
+import binascii
+import hashlib
 import html
 import json
 import re
@@ -798,3 +801,266 @@ def test_the_readme_names_similar_tools(readme):
     assert sections[-2:] == [heading, {"README.md": "## License", "README.ru.md": "## Лицензия"}[readme.name]]
     body = text[text.index(heading):text.index(sections[-1])]
     assert re.findall(r"\]\((https://[^)]+)\)", body) == SIMILAR_LINKS
+
+
+# --- support: the wallets on the site, the Sponsor button, PyPI ---------------------
+
+SUPPORT_URLS = {"ru": "https://tgsweep.atworks.dev/#support", "en": "https://tgsweep.atworks.dev/en/#support"}
+SUPPORT_HEADINGS = {"README.md": "## Support", "README.ru.md": "## Поддержать"}
+# The caption over each address on the page, and the kind of address it must be.
+WALLET_CAPTIONS = {
+    "ru": {
+        "TON и USDT в сети TON": "ton",
+        "USDT в сети TRON (TRC-20)": "tron",
+        "USDT в сети Ethereum (ERC-20) и в сетях Arbitrum, BNB, Base и Polygon POS": "evm",
+        "Bitcoin": "bitcoin",
+    },
+    "en": {
+        "TON and USDT on TON": "ton",
+        "USDT on TRON (TRC-20)": "tron",
+        "USDT on Ethereum (ERC-20) and on Arbitrum, BNB, Base and Polygon POS": "evm",
+        "Bitcoin": "bitcoin",
+    },
+}
+
+
+def keccak_f1600(lanes: list[list[int]]) -> list[list[int]]:
+    """The Keccak permutation, after CompactFIPS202.py of the Keccak team."""
+    def rol(a: int, n: int) -> int:
+        n %= 64
+        return ((a << n) | (a >> (64 - n))) & 0xFFFFFFFFFFFFFFFF
+
+    r = 1
+    for _ in range(24):
+        c = [lanes[x][0] ^ lanes[x][1] ^ lanes[x][2] ^ lanes[x][3] ^ lanes[x][4] for x in range(5)]
+        d = [c[(x + 4) % 5] ^ rol(c[(x + 1) % 5], 1) for x in range(5)]
+        lanes = [[lanes[x][y] ^ d[x] for y in range(5)] for x in range(5)]
+        x, y = 1, 0
+        current = lanes[x][y]
+        for t in range(24):
+            x, y = y, (2 * x + 3 * y) % 5
+            current, lanes[x][y] = lanes[x][y], rol(current, (t + 1) * (t + 2) // 2)
+        for y in range(5):
+            row = [lanes[x][y] for x in range(5)]
+            for x in range(5):
+                lanes[x][y] = row[x] ^ (~row[(x + 1) % 5] & row[(x + 2) % 5])
+        for j in range(7):
+            r = ((r << 1) ^ ((r >> 7) * 0x71)) % 256
+            if r & 2:
+                lanes[0][0] ^= 1 << ((1 << j) - 1)
+    return lanes
+
+
+def sponge256(data: bytes, suffix: int) -> bytes:
+    """32 bytes from a Keccak sponge of rate 1088. Suffix 0x01 is Keccak-256 (Ethereum), 0x06 is SHA3-256."""
+    rate = 136
+    padded = bytearray(data) + bytearray(rate - len(data) % rate)
+    padded[len(data)] ^= suffix
+    padded[-1] ^= 0x80
+    lanes = [[0] * 5 for _ in range(5)]
+    for start in range(0, len(padded), rate):
+        for i in range(rate // 8):
+            lanes[i % 5][i // 5] ^= int.from_bytes(padded[start + 8 * i:start + 8 * i + 8], "little")
+        lanes = keccak_f1600(lanes)
+    return b"".join(lanes[i % 5][i // 5].to_bytes(8, "little") for i in range(4))
+
+
+def eip55(address: str) -> str:
+    """The EIP-55 form: a hex letter is capital where the nibble of keccak256(lowercase hex) is 8 or more."""
+    hexpart = address[2:].lower()
+    digest = sponge256(hexpart.encode("ascii"), 0x01).hex()
+    return "0x" + "".join(ch.upper() if int(digest[i], 16) >= 8 else ch for i, ch in enumerate(hexpart))
+
+
+def evm_ok(address: str) -> bool:
+    # In its EIP-55 form only: a lowercase address carries no checksum at all.
+    return bool(re.fullmatch(r"0x[0-9a-fA-F]{40}", address)) and address == eip55(address)
+
+
+BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def base58check(address: str) -> bytes | None:
+    """The payload, if the last 4 bytes are the double SHA-256 of the rest."""
+    if not address or any(ch not in BASE58 for ch in address):
+        return None
+    n = 0
+    for ch in address:
+        n = n * 58 + BASE58.index(ch)
+    raw = b"\0" * (len(address) - len(address.lstrip("1"))) + n.to_bytes((n.bit_length() + 7) // 8, "big")
+    if len(raw) < 5 or hashlib.sha256(hashlib.sha256(raw[:-4]).digest()).digest()[:4] != raw[-4:]:
+        return None
+    return raw[:-4]
+
+
+def tron_ok(address: str) -> bool:
+    payload = base58check(address)
+    return payload is not None and len(payload) == 21 and payload[0] == 0x41
+
+
+BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+
+def segwit_ok(address: str, hrp: str = "bc") -> bool:
+    """BIP-173 and BIP-350: bech32 for witness version 0, bech32m for 1 to 16."""
+    if address.lower() != address and address.upper() != address:
+        return False
+    address = address.lower()
+    data_part = address[len(hrp) + 1:]
+    if not address.startswith(hrp + "1") or len(address) > 90 or len(data_part) < 7:
+        return False
+    if any(ch not in BECH32 for ch in data_part):
+        return False
+    data = [BECH32.index(ch) for ch in data_part]
+    chk = 1
+    for value in [ord(ch) >> 5 for ch in hrp] + [0] + [ord(ch) & 31 for ch in hrp] + data:
+        top = chk >> 25
+        chk = (chk & 0x1FFFFFF) << 5 ^ value
+        for i, gen in enumerate((0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)):
+            chk ^= gen if (top >> i) & 1 else 0
+    version = data[0]
+    if version > 16 or chk != (1 if version == 0 else 0x2BC830A3):
+        return False
+    acc, bits, program = 0, 0, []
+    for word in data[1:-6]:
+        acc, bits = (acc << 5) | word, bits + 5
+        while bits >= 8:
+            bits -= 8
+            program.append((acc >> bits) & 0xFF)
+    if bits >= 5 or (acc << (8 - bits)) & 0xFF or not 2 <= len(program) <= 40:
+        return False
+    return version != 0 or len(program) in (20, 32)
+
+
+def bitcoin_ok(address: str) -> bool:
+    if address[:1] in ("1", "3"):
+        payload = base58check(address)
+        return payload is not None and len(payload) == 21 and payload[0] == {"1": 0x00, "3": 0x05}[address[0]]
+    return segwit_ok(address)
+
+
+def ton_ok(address: str) -> bool:
+    """User-friendly form: flags, workchain, 32-byte account, CRC16-XMODEM of those 34 bytes; mainnet only."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{48}", address):
+        return False
+    raw = base64.urlsafe_b64decode(address)
+    return (raw[0] in (0x11, 0x51) and raw[1] in (0x00, 0xFF)
+            and binascii.crc_hqx(raw[:34], 0) == int.from_bytes(raw[34:], "big"))
+
+
+ADDRESS_CHECKS = {"ton": ton_ok, "tron": tron_ok, "evm": evm_ok, "bitcoin": bitcoin_ok}
+
+
+def test_keccak_is_the_permutation_of_sha3_with_the_old_padding():
+    # The same sponge with the SHA3 suffix must give hashlib's SHA3-256, across block edges.
+    data = bytes(range(256)) * 2
+    for n in (0, 1, 135, 136, 137, 272, 500):
+        assert sponge256(data[:n], 0x06) == hashlib.sha3_256(data[:n]).digest(), n
+    # Keccak-256 of nothing, the hash Ethereum keeps for an account without code.
+    assert sponge256(b"", 0x01).hex() == "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+    assert binascii.crc_hqx(b"123456789", 0) == 0x31C3  # the CRC-16/XMODEM check value
+
+
+# The test cases of EIP-55, the test vectors of BIP-350, the examples on docs.ton.org/foundations/addresses/formats;
+# the base58 ones (the genesis block's address, the USDT contract on TRON) vouch for themselves with their checksum.
+VALID_ADDRESSES = [
+    ("evm", "0x52908400098527886E0F7030069857D2E4169EE7"),
+    ("evm", "0x8617E340B3D01FA5F11F306F4090FD50E238070D"),
+    ("evm", "0xde709f2102306220921060314715629080e2fb77"),
+    ("evm", "0x27b1fdb04752bbc536007a920d24acb045561c26"),
+    ("evm", "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"),
+    ("evm", "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"),
+    ("evm", "0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB"),
+    ("evm", "0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb"),
+    ("bitcoin", "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4"),
+    ("bitcoin", "bc1zw508d6qejxtdg4y5r3zarvaryvaxxpcs"),
+    ("bitcoin", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"),
+    ("bitcoin", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"),
+    ("tron", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"),
+    ("ton", "EQDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPrHF"),
+    ("ton", "UQDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPuwA"),
+]
+INVALID_ADDRESSES = [
+    ("evm", "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed"),  # lowercase: no checksum to check
+    ("evm", "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD"),  # one letter in the wrong case
+    ("bitcoin", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd"),  # bech32 instead of bech32m
+    ("bitcoin", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kemeawh"),  # bech32m instead of bech32
+    ("bitcoin", "BC1QR508D6QEJXTDG4Y5R3ZARVARYV98GJ9P"),  # version 0 with a 16-byte program
+    ("bitcoin", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7v07qwwzcrf"),  # padding of more than 4 bits
+    ("bitcoin", "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7"),  # testnet
+    ("bitcoin", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNA"),  # one character changed
+    ("bitcoin", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"),  # a TRON address
+    ("tron", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6T"),  # one character changed
+    ("tron", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"),  # a Bitcoin address: version byte 0x00, not 0x41
+    ("ton", "UQDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPuwB"),  # one character changed
+    ("ton", "kQDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPgpP"),  # testnet only
+    ("ton", "0QDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPleK"),  # testnet only
+]
+
+
+@pytest.mark.parametrize(("kind", "address"), VALID_ADDRESSES, ids=lambda v: v[:12])
+def test_the_address_checks_take_the_spec_examples(kind, address):
+    assert ADDRESS_CHECKS[kind](address)
+
+
+@pytest.mark.parametrize(("kind", "address"), INVALID_ADDRESSES, ids=lambda v: v[:12])
+def test_the_address_checks_refuse_broken_addresses(kind, address):
+    assert not ADDRESS_CHECKS[kind](address)
+
+
+def wallets(lang: str) -> list[tuple[str, str]]:
+    """(kind, address) in page order: a caption, then the address with its copy button."""
+    text = page(lang)
+    rows = re.findall(r'<p class="wallet">([^<]+):</p>\s*<div class="cmd"><code class="addr">([^<]*)</code>'
+                      r'<button type="button" class="copy">', text)
+    # Every address sits in such a row, with nothing inside <code> but the address itself.
+    assert len(rows) == text.count('<code class="addr"') == text.count('class="addr"'), lang
+    return [(WALLET_CAPTIONS[lang].get(caption, caption), address) for caption, address in rows]
+
+
+def test_both_pages_give_the_same_wallets():
+    ru, en = wallets("ru"), wallets("en")
+    assert sorted(kind for kind, _ in ru) == sorted(ADDRESS_CHECKS)  # each kind exactly once
+    assert en == ru
+
+
+@pytest.mark.parametrize("lang", PAGES)
+def test_every_wallet_address_passes_its_checksum(lang):
+    found = wallets(lang)
+    assert found
+    for kind, address in found:
+        # The copy button takes the text of <code>: one unbroken word, no spaces or entities.
+        assert re.fullmatch(r"[0-9A-Za-z_-]+", address), (lang, kind, address)
+        assert ADDRESS_CHECKS[kind](address), (lang, kind, address)
+
+
+@pytest.mark.parametrize("lang", PAGES)
+def test_the_last_step_points_to_the_support_section(lang):
+    text = page(lang)
+    assert text.count('<section class="support wrap" id="support"') == 1, lang
+    assert text.index('<section class="faq wrap"') < text.index('id="support"') < text.index("<footer"), lang
+    step = text[text.index('<span class="num" aria-hidden="true">11</span>'):text.index("</ol>", text.index(
+        '<span class="num" aria-hidden="true">11</span>'))]
+    assert step.count('<a href="#support">') == 1, lang
+
+
+def test_the_sponsor_button_and_pypi_lead_to_the_support_section():
+    funding = yaml.safe_load((REPO / ".github" / "FUNDING.yml").read_text(encoding="utf-8")) or {}
+    custom = funding.get("custom")
+    assert isinstance(custom, list) and 1 <= len(custom) <= 4, custom  # GitHub shows up to 4 custom links
+    assert set(SUPPORT_URLS.values()) <= set(custom)
+    # The card payment link is the one the pages give.
+    yoomoney = [url for url in custom if url.startswith("https://yoomoney.ru/")]
+    assert len(yoomoney) == 1
+    for lang in PAGES:
+        assert page(lang).count(f'href="{yoomoney[0]}"') == 1, lang
+    assert project()["urls"]["Funding"] == "https://tgsweep.atworks.dev/en/#support"
+
+
+@pytest.mark.parametrize("readme", READMES, ids=lambda p: p.name)
+def test_the_readme_points_to_the_support_section(readme):
+    text = readme.read_text(encoding="utf-8")
+    sections = re.findall(r"^## .+$", text, re.M)
+    assert sections[-3] == SUPPORT_HEADINGS[readme.name]
+    body = text[text.index(sections[-3]):text.index(sections[-2])]
+    assert SUPPORT_URLS[README_LANG[readme.name]] in body

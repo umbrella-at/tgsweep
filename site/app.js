@@ -33,7 +33,7 @@
     input.addEventListener("change", () => setOs(input.value, true));
   });
 
-  // Copy buttons next to commands.
+  // Copy buttons next to commands and wallet addresses.
   async function copyText(text) {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
@@ -54,11 +54,13 @@
     const label = button.textContent;
     button.addEventListener("click", async () => {
       const code = button.parentElement.querySelector("code");
+      // An address goes whole: not a space or a line break may reach the wallet.
+      const address = code.classList.contains("addr");
       try {
-        await copyText(code.textContent);
+        await copyText(address ? code.textContent.replace(/\s+/g, "") : code.textContent);
         button.textContent = T.copied;
         button.classList.add("done");
-        say(T.copied_say);
+        say(address ? T.address_copied_say : T.copied_say);
       } catch (e) {
         const range = document.createRange();
         range.selectNodeContents(code);
@@ -66,7 +68,7 @@
         sel.removeAllRanges();
         sel.addRange(range);
         button.textContent = T.selected;
-        say(T.copy_failed_say);
+        say(address ? T.address_copy_failed_say : T.copy_failed_say);
       }
       clearTimeout(button._t);
       button._t = setTimeout(() => { button.textContent = label; button.classList.remove("done"); }, 2200);
