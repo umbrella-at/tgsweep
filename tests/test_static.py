@@ -751,7 +751,7 @@ PEOPLE_AGENTS = [
 def test_the_language_script_leaves_robots_where_they_came():
     script = LANG_SCRIPT.read_text(encoding="utf-8")
     pattern = re.search(r"const ROBOTS = /(.+)/i;", script).group(1)
-    assert pattern == "bot|crawl|spider|slurp|facebookexternalhit"
+    assert pattern == "bot|crawl|spider|slurp|inspectiontool|facebookexternalhit"
     assert [ua for ua in ROBOT_AGENTS if not re.search(pattern, ua, re.I)] == []
     assert [ua for ua in PEOPLE_AGENTS if re.search(pattern, ua, re.I)] == []
 

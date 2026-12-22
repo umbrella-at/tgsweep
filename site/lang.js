@@ -13,7 +13,7 @@
   const known = (lang) => lang === "ru" || lang === "en";
   // No "telegram" here: the Telegram in-app browser on Android says Telegram-Android, and it is a
   // person reading. Telegram's link preview says TelegramBot, which "bot" already covers.
-  const ROBOTS = /bot|crawl|spider|slurp|facebookexternalhit/i;
+  const ROBOTS = /bot|crawl|spider|slurp|inspectiontool|facebookexternalhit/i;
 
   function saved() {
     try {
