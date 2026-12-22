@@ -97,9 +97,12 @@ TEXTS: dict[str, dict[str, str]] = {
     "which_messages": {"ru": "Какие ваши сообщения удалить?", "en": "Which of your messages to delete?"},
     "nothing_deleted": {"ru": "Ничего не удалено.", "en": "Nothing was deleted."},
     "searching": {
-        "ru": "Ищу ваши сообщения в группах и комментарии к постам. В больших чатах это может занять несколько минут.",
-        "en": "Looking for your messages in groups and your comments on posts. "
-        "In large chats this can take a few minutes.",
+        "ru": "Ищу ваши сообщения в группах и комментарии к постам. Если групп много, первый поиск может занять "
+        "около часа. Прервать можно в любой момент (Ctrl+C): проверенные чаты запомнятся, и следующий поиск "
+        "пройдёт быстрее.",
+        "en": "Looking for your messages in groups and your comments on posts. With many groups the first search "
+        "can take about an hour. You can stop it at any time (Ctrl+C): the chats already checked are remembered, "
+        "and the next search is faster.",
     },
     "search_took": {"ru": "Поиск занял {duration}, просмотрено {chats}.", "en": "Search took {duration}, {chats} checked."},
     "nothing_found": {

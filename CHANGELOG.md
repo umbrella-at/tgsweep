@@ -2,6 +2,15 @@
 
 All notable changes to tgsweep are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- A search that is cut short (Ctrl+C, a lost connection, a wait from Telegram that does not end) keeps the chats it has finished, and the next search does not read them from the start. Before, it lost everything.
+- The 14 days that are read again are now counted from the date of the last check of the chat, not from the last message read. A chat with more messages than one search reads goes on from where it stopped: before, every search first read again two weeks that had not changed.
+- The program, README and the website say that with many groups the first search can take about an hour. Before, they promised a few minutes.
+- The positions saved by 0.4.1 are used: the first search after the update does not start from the beginning.
+
 ## [0.4.1] - 2026-12-22
 
 ### Added

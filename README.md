@@ -132,7 +132,7 @@ tgsweep
 
 1. Sign in with a QR code: on your phone, Telegram > Settings > Devices > Link Desktop Device. If you have Two-Step Verification on, tgsweep asks for that password. If scanning does not work, sign in with a code: `tgsweep --code`.
 2. Choose which messages to delete: all, including today's, or older than 1, 2, 7 or 30 days.
-3. tgsweep finds your messages in groups and your comments on channel posts. In large chats the search takes a few minutes, and the bottom line shows which chat it is checking and how much time has passed. The next search is faster: in chats with none of your reactions left, tgsweep does not read all 90 days again.
+3. tgsweep finds your messages in groups and your comments on channel posts. With many groups the first search can take about an hour, and the bottom line shows which chat it is checking and how much time has passed. You can stop it at any time (Ctrl+C): the chats already checked are remembered. The next search is faster: in chats with none of your reactions left, tgsweep does not read all 90 days again.
 4. Select chats with Space and press Enter. At first nothing is selected.
 5. Type the number tgsweep shows: that many messages and reactions will be deleted. They cannot be restored.
 6. Everything selected is deleted in one go, with pauses so that Telegram does not limit your account. The bottom line shows how much is deleted already. If Telegram asks to wait, tgsweep waits and says so. Ctrl+C stops after the current request, and the rest will be found on the next run.
@@ -163,7 +163,7 @@ None of this applies to messages and comments: Telegram's own search finds those
 | Windows | `%LOCALAPPDATA%\tgsweep` |
 | Linux | `~/.local/share/tgsweep` |
 
-It holds the session file (`tgsweep.session`), the api_id and api_hash (`credentials.json`), `settings.json` with the chosen language if you changed it, `state.json`, which records up to which message reactions are checked in each chat (chat and message numbers, no texts), and the deletion log `logs/actions.jsonl`: chat and message numbers, no texts. You can set another folder with the `TGSWEEP_HOME` variable.
+It holds the session file (`tgsweep.session`), the api_id and api_hash (`credentials.json`), `settings.json` with the chosen language if you changed it, `state.json`, which records up to which message and when reactions were checked in each chat (chat and message numbers and dates, no texts), and the deletion log `logs/actions.jsonl`: chat and message numbers, no texts. You can set another folder with the `TGSWEEP_HOME` variable.
 
 ## Uninstall
 
