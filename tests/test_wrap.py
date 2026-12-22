@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import string
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from prompt_toolkit.output.vt100 import Vt100_Output
 
 from test_qr_screen import Terminal
 from tgsweep import app, cli, i18n
+from tgsweep.cleanup import Plan, Policy, Target
 from tgsweep.i18n import set_lang, t
 from tgsweep.ui import StatusLine, TerminalUI, columns_of, picked_answer, with_own_line, wrap
 
@@ -140,8 +142,16 @@ def values() -> dict[str, object]:
         "email": "m***@example.com", "url": "https://fragment.com/login_code/7", "where": t("sent_app"),
         "after": t("code_within", seconds=60), "way": t("way_sms"), "seconds": 60,
         "hours": 1, "rest": 5, "a": "TGSWEEP_API_ID", "b": "TGSWEEP_API_HASH", "value": "english", "count": 2,
-        "groups": i18n.plural(3, "group_in"),
+        "groups": i18n.plural(3, "group_in"), "cap": i18n.number(20000),
     }
+
+
+def busy_plan() -> Plan:
+    """A search that has something to say on every point about reactions."""
+    targets = [Target(None, n, values()["title"], kind, reactions_capped_at=datetime(2026, 11, 3, tzinfo=timezone.utc))
+               for n, kind in enumerate(["megagroup", "comments"])]
+    return Plan("p", datetime.now(timezone.utc), 0, datetime.now(timezone.utc), targets,
+                resumed_chats=3, quiet_discussions=12, refused_discussions=2)
 
 
 def program_texts() -> dict[str, str]:
@@ -153,6 +163,7 @@ def program_texts() -> dict[str, str]:
         assert fields <= filled.keys(), (key, fields - filled.keys())
         texts[key] = t(key, **{name: filled[name] for name in fields})
     texts["credentials_help"] = cli.credentials_help()
+    texts["reactions"] = "\n".join(app.reaction_notes(busy_plan(), Policy()))
     texts["skipped"] = t("skipped_header") + "\n" + "\n".join(f"  {app.skip_note(r)}: 3" for r in app.SKIP_NOTES)
     return texts
 
@@ -189,7 +200,7 @@ SIZES = [pytest.param(80, 24, id="80x24"), pytest.param(60, 20, id="60x20"), pyt
 def test_every_text_reads_whole_on_a_terminal(columns, lines, lang):
     set_lang(lang)
     texts = program_texts()
-    assert len(texts) == len(i18n.TEXTS) + 2 > 100
+    assert len(texts) == len(i18n.TEXTS) + 3 > 100
     broken, wide = [], []
     for key, text in texts.items():
         term = Terminal(columns, lines)
@@ -365,7 +376,8 @@ async def test_the_whole_run_reads_whole_on_an_80x24_terminal(lang, tmp_path, mo
     ui = await run_on_terminal(lang, root, monkeypatch)
     shown = read_back(ui.term.scrolled() + ui.term.text(), 80)
     said = [
-        t("searching"), t("skip_broadcast") + ": 1", t("pick_chats") + " " + t("picked_many", count=2),
+        t("searching"), t("skip_broadcast") + ": 1", t("reactions_window", days=i18n.plural(90, "day")),
+        t("pick_chats") + " " + t("picked_many", count=2),
         t("will_delete", counts=app.counts(49, 0, 4), chats=i18n.plural(2, "chat_in"), minutes=i18n.plural(1, "minute")),
         t("report_done", messages=49, comments=0, reactions=4),
         t("report_journal", path=root / "logs" / "actions.jsonl"),

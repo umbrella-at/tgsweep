@@ -72,7 +72,8 @@ Search took 50 s, 21 chats checked.
 Left alone:
   private chats and bots (never opened): 3
   chats you created (skipped so your own group is not emptied): 1
-  channels (delete your own posts in Telegram itself, comments on posts are searched separately): 1
+  channels (remove your own posts and your reactions to posts in Telegram itself, comments on posts are searched separately): 1
+Reactions are searched in messages from the last 90 days, older ones are not checked.
 <span id="demo-question"><span class="q">?</span><span class="b"> Select the chats to delete your messages from: </span><span id="demo-instr">(arrows move, space selects, a selects all, Enter continues)</span></span></pre>
 <div id="demo-list" class="opts" role="listbox" tabindex="0" aria-multiselectable="true" aria-label="Chats to delete your messages from" aria-activedescendant="demo-0">
 <div class="opt" role="option" id="demo-0" aria-selected="false" data-messages="37" data-reactions="0"><span class="row"> <span class="ptr">»</span> <span class="lbl">○ Building neighbors: 37 messages</span></span></div>
@@ -282,7 +283,8 @@ Looking for your messages in groups and your comments on posts. In large chats t
 Left alone:
   private chats and bots (never opened): 3
   chats you created (skipped so your own group is not emptied): 1
-  channels (delete your own posts in Telegram itself, comments on posts are searched separately): 1
+  channels (remove your own posts and your reactions to posts in Telegram itself, comments on posts are searched separately): 1
+Reactions are searched in messages from the last 90 days, older ones are not checked.
 <span class="q">?</span><span class="b"> Select the chats to delete your messages from: </span>(arrows move, space selects, a selects all, Enter continues)
    <span class="rv">● Building neighbors: 37 messages</span>
  » <span class="rv">● Book club: 12 messages, 4 reactions</span>
@@ -405,7 +407,7 @@ You are signed out on this computer.</pre></div>
   </details>
   <details>
     <summary>Will it find my old reactions?</summary>
-    <p>It looks for reactions only in messages from the last 90 days: to find your reaction, it has to go through the chat message by message, and that is slow. Your own messages and comments it finds from any time.</p>
+    <p>Telegram has no search for your own reactions, so the program goes through the chats message by message. The first search reads the last 90 days, the next ones read new messages and the two weeks before the last check. It does not search reactions on channel posts or in groups you have left. After the search the program says where it stopped. Your own messages and comments it finds from any time.</p>
   </details>
   <details id="left-groups">
     <summary>I left a group, and my messages are still there</summary>

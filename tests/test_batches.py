@@ -242,13 +242,13 @@ def test_stats_log_line():
     )
 
 
-async def test_quiet_chats_keep_their_scan_position_and_the_next_search_skips_read_history():
+async def test_quiet_chats_keep_their_scan_position_and_the_next_search_skips_old_read_history():
     client = FakeClient()
     liked = client.add_channel(100, "Liked")
     quiet = client.add_channel(101, "Quiet")
     reacted = client.add_message(liked, OTHER, "x", date=OLD, my_reaction=True).id
-    for _ in range(4):
-        client.add_message(quiet, OTHER, "y", date=OLD)
+    for days in (40, 30, 20, 5):  # the next search goes back 14 days from the last one: only that one is read again
+        client.add_message(quiet, OTHER, "y", date=NOW - timedelta(days=days))
     state: dict[str, int] = {}
     first = await plan_for(client, Policy(), state)
     keep_empty_scans(first, state)
@@ -257,7 +257,7 @@ async def test_quiet_chats_keep_their_scan_position_and_the_next_search_skips_re
 
     again = await plan_for(client, Policy(), state)
     assert next(t for t in again.targets if t.title == "Liked").reaction_ids == [reacted]
-    assert again.stats.history_read == 1  # only the chat that still has a reaction is read again
+    assert (first.stats.history_read, again.stats.history_read) == (5, 2)
 
 
 # --- a failed reaction survives a stop and going on -----------------------------

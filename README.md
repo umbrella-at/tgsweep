@@ -132,7 +132,7 @@ tgsweep
 
 1. Sign in with a QR code: on your phone, Telegram > Settings > Devices > Link Desktop Device. If you have Two-Step Verification on, tgsweep asks for that password. If scanning does not work, sign in with a code: `tgsweep --code`.
 2. Choose which messages to delete: all, including today's, or older than 1, 2, 7 or 30 days.
-3. tgsweep finds your messages in groups and your comments on channel posts. In large chats the search takes a few minutes, and the bottom line shows which chat it is checking and how much time has passed. The next search is faster: tgsweep remembers the chats where none of your reactions were found and reads only new messages there.
+3. tgsweep finds your messages in groups and your comments on channel posts. In large chats the search takes a few minutes, and the bottom line shows which chat it is checking and how much time has passed. The next search is faster: in chats with none of your reactions left, tgsweep does not read all 90 days again.
 4. Select chats with Space and press Enter. At first nothing is selected.
 5. Type the number tgsweep shows: that many messages and reactions will be deleted. They cannot be restored.
 6. Everything selected is deleted in one go, with pauses so that Telegram does not limit your account. The bottom line shows how much is deleted already. If Telegram asks to wait, tgsweep waits and says so. Ctrl+C stops after the current request, and the rest will be found on the next run.
@@ -144,6 +144,17 @@ To sign out later: `tgsweep --logout`. You can also end the session in Telegram 
 
 The program uses your system language: Russian on a Russian system, English otherwise. To set it manually: `tgsweep --lang en` or `--lang ru`, the choice is remembered; back to automatic: `--lang auto`. The `TGSWEEP_LANG` variable (ru, en or auto) overrides the saved choice.
 
+### Which reactions tgsweep finds
+
+Telegram has no search for your own reactions, so tgsweep reads the chats message by message. That has limits, and the program names them after the search:
+
+- It looks in the groups you are in and in the channel discussions where your comments were found. Reactions on channel posts and in groups you have left are not searched.
+- The first search reads messages from the last 90 days.
+- The next ones are faster: in chats with none of your reactions left, tgsweep reads new messages and the 14 days before the last check. A reaction you put later on an older message is not found. To check all 90 days again, delete `state.json` in the program's folder.
+- One search reads up to 20,000 new messages in a chat. If there are more, tgsweep names the chat and the date it reached, and the next search goes on from there.
+
+None of this applies to messages and comments: Telegram's own search finds those, from any time.
+
 ## Where the files are
 
 | System | Folder |
@@ -152,7 +163,7 @@ The program uses your system language: Russian on a Russian system, English othe
 | Windows | `%LOCALAPPDATA%\tgsweep` |
 | Linux | `~/.local/share/tgsweep` |
 
-It holds the session file (`tgsweep.session`), the api_id and api_hash (`credentials.json`), `settings.json` with the chosen language if you changed it, and the deletion log `logs/actions.jsonl`: chat and message numbers, no texts. You can set another folder with the `TGSWEEP_HOME` variable.
+It holds the session file (`tgsweep.session`), the api_id and api_hash (`credentials.json`), `settings.json` with the chosen language if you changed it, `state.json`, which records up to which message reactions are checked in each chat (chat and message numbers, no texts), and the deletion log `logs/actions.jsonl`: chat and message numbers, no texts. You can set another folder with the `TGSWEEP_HOME` variable.
 
 ## Uninstall
 

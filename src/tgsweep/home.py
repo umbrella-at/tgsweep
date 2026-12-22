@@ -19,6 +19,9 @@ HOME_ENV = "TGSWEEP_HOME"
 API_ID_ENV = "TGSWEEP_API_ID"
 API_HASH_ENV = "TGSWEEP_API_HASH"
 API_HASH_RE = re.compile(r"^[0-9a-f]{32}$")
+# state.json without this number was written by 0.4.0 or older. Those versions moved the positions past
+# reactions put later on a message already read, so their positions are not used.
+STATE_VERSION = 2
 
 
 def default_root(env: Mapping[str, str] = os.environ) -> Path:
@@ -105,11 +108,13 @@ class Home:
             return {}
         except (OSError, ValueError):
             return {}  # a broken file only costs a longer scan
-        scan = data.get("reaction_scan", {}) if isinstance(data, dict) else {}
+        if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
+            return {}
+        scan = data.get("reaction_scan", {})
         return {str(k): int(v) for k, v in scan.items() if isinstance(v, int)}
 
     def save_state(self, reaction_scan: dict[str, int]) -> None:
-        write_private(self.state_file, json.dumps({"reaction_scan": reaction_scan}, indent=2))
+        write_private(self.state_file, json.dumps({"version": STATE_VERSION, "reaction_scan": reaction_scan}, indent=2))
 
     # --- the language chosen with --lang ---
 

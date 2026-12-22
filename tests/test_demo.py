@@ -38,7 +38,9 @@ EXPECTED = {
         "took": "21 chats checked.",
         "left": ["Left alone:", "  private chats and bots (never opened): 3",
                  "  chats you created (skipped so your own group is not emptied): 1",
-                 "  channels (delete your own posts in Telegram itself, comments on posts are searched separately): 1"],
+                 "  channels (remove your own posts and your reactions to posts in Telegram itself, "
+                 "comments on posts are searched separately): 1",
+                 "Reactions are searched in messages from the last 90 days, older ones are not checked."],
         "rows": ["Building neighbors: 37 messages", "Book club: 12 messages, 4 reactions",
                  "Morning runs: 8 messages", "Neighborhood notices: 3 messages, 2 reactions"],
         "will": "To be deleted: 49 messages, 4 reactions in 2 chats. This cannot be undone. It will take about 1 minute.",
@@ -50,7 +52,9 @@ EXPECTED = {
         "took": "просмотрено 21 чат.",
         "left": ["Не трогаю:", "  личные чаты и боты (их не открываю): 3",
                  "  чаты, которые вы создали (пропускаю, чтобы не опустошить вашу же группу): 1",
-                 "  каналы (свои посты удаляйте в самом Telegram, комментарии к постам ищу отдельно): 1"],
+                 "  каналы (свои посты и реакции на посты убирайте в самом Telegram, "
+                 "комментарии к постам ищу отдельно): 1",
+                 "Реакции ищу в сообщениях за последние 90 дней, более старые не проверяю."],
         "rows": ["Соседи по дому: 37 сообщений", "Книжный клуб: 12 сообщений, 4 реакции",
                  "Бег по утрам: 8 сообщений", "Объявления района: 3 сообщения, 2 реакции"],
         "will": "Будет удалено: 49 сообщений, 4 реакции в 2 чатах. Вернуть их будет нельзя. Это займёт примерно 1 минуту.",
@@ -77,7 +81,7 @@ async def test_the_demo_world_gives_the_numbers_of_the_recording(lang, tmp_path)
     took = next(line for line in lines if line.startswith(("Search took", "Поиск занял")))
     assert took.endswith(want["took"]), took
     start = lines.index(want["left"][0])
-    assert lines[start:start + 4] == want["left"]
+    assert lines[start:start + 5] == want["left"]
     assert ui.rows == want["rows"]
     assert want["will"] in lines
     assert ui.questions[-1] == want["confirm"]

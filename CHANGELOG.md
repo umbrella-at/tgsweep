@@ -7,6 +7,16 @@ All notable changes to tgsweep are listed here. The format follows [Keep a Chang
 ### Added
 
 - README has a Support section, and PyPI shows a Funding link to the ways to support tgsweep on the website.
+- After the search tgsweep says where it looked for your reactions: how many days back, which chats have more new messages than one search reads and the date it reached there, and how many channel discussions it left out. Before, it stopped at these limits without a word. README has a section on them.
+- Reactions are searched in the discussions of channels you have not joined too, if your comments were found there. A discussion Telegram refuses to show does not stop the search.
+
+### Changed
+
+- The first search of this version reads the last 90 days of every chat again: positions saved by 0.4.0 and older are not used.
+
+### Fixed
+
+- A reaction put on a message that an earlier search had already read was never found. Now the next search reads the 14 days before the last check again.
 
 ## [0.4.0] - 2026-12-02
 

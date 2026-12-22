@@ -339,6 +339,7 @@ def test_site_mockups_match_program(lang):
     demo = MOCKUP[lang]
     counted = [
         i18n.t("search_took", duration=app.duration(50), chats=i18n.plural(21, "chat")),
+        i18n.t("reactions_window", days=i18n.plural(90, "day")),
         i18n.t("will_delete", counts=app.counts(49, 0, 4), chats=i18n.plural(2, "chat_in"),
                minutes=i18n.plural(1, "minute")),
         i18n.t("confirm_number", total=53),
@@ -351,7 +352,7 @@ def test_site_mockups_match_program(lang):
                                                  home="/Users/maria", windows=False)),
     ]
     counted += [f"{title}: {app.counts(m, 0, r)}" for title, (m, r) in zip(demo["chats"], [(37, 0), (12, 4), (8, 0), (3, 2)])]
-    assert len(counted) == 12
+    assert len(counted) == 13
     lines += counted
     missing = [line for line in lines if line not in text]
     assert missing == []

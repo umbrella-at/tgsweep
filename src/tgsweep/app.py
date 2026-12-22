@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator, Protocol
 
-from . import cleanup
+from . import cleanup, i18n
 from .cleanup import ApplyProgress, ApplyReport, Plan, Policy, ScanProgress, Target
 from .home import Home, shown_path
 from .i18n import plural, t
@@ -91,9 +91,12 @@ def target_counts(target: Target) -> tuple[int, int, int]:
     return (0, n, len(target.reaction_ids)) if target.kind == "comments" else (n, 0, len(target.reaction_ids))
 
 
+def shown_title(target: Target) -> str:
+    return t("title_comments_on_posts", title=target.title) if target.kind == "comments" else target.title
+
+
 def row(target: Target) -> str:
-    title = t("title_comments_on_posts", title=target.title) if target.kind == "comments" else target.title
-    return f"{title}: {counts(*target_counts(target))}"
+    return f"{shown_title(target)}: {counts(*target_counts(target))}"
 
 
 def duration(seconds: float) -> str:
@@ -216,6 +219,8 @@ async def sweep(
     home.save_state(reaction_state)
     ui.say(t("search_took", duration=duration(plan.stats.seconds), chats=plural(plan.stats.chats, "chat")))
     _say_skipped(ui, plan)
+    if policy.searches_reactions:
+        ui.say("\n".join(reaction_notes(plan, policy)))
 
     found = [target for target in plan.targets if target.message_ids or target.reaction_ids]
     if not found:
@@ -372,6 +377,23 @@ def _say_skipped(ui: UI, plan: Plan) -> None:
     lines = [f"  {skip_note(r)}: {n}" for r, n in by_reason.items() if r in SKIP_NOTES]
     if lines:
         ui.say(t("skipped_header") + "\n" + "\n".join(lines))
+
+
+def reaction_notes(plan: Plan, policy: Policy) -> list[str]:
+    """Where the reaction search looked and where it stopped: nothing is left out without a word."""
+    lines = [t("reactions_window", days=plural(policy.reactions_window_days, "day"))]
+    if plan.resumed_chats:
+        lines.append(t("reactions_rechecked", days=plural(policy.reactions_recheck_days, "day")))
+    if plan.quiet_discussions:
+        lines.append(t("reactions_quiet", count=plan.quiet_discussions))
+    if plan.refused_discussions:
+        lines.append(t("reactions_refused", count=plan.refused_discussions))
+    capped = [f"  {shown_title(x)}: {i18n.date(x.reactions_capped_at)}" for x in plan.targets if x.reactions_capped_at]
+    if capped:
+        lines.append(t("reactions_capped", cap=i18n.number(policy.reactions_scan_cap)))
+        lines += capped
+        lines.append(t("reactions_capped_next"))
+    return lines
 
 
 def _say_report(ui: UI, report: ApplyReport, home: Home) -> None:

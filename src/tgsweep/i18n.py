@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from datetime import datetime
 from typing import Callable, Mapping
 
 LANGS = ("ru", "en")
@@ -33,10 +34,38 @@ TEXTS: dict[str, dict[str, str]] = {
         "en": "chats you created (skipped so your own group is not emptied)",
     },
     "skip_broadcast": {
-        "ru": "каналы (свои посты удаляйте в самом Telegram, комментарии к постам ищу отдельно)",
-        "en": "channels (delete your own posts in Telegram itself, comments on posts are searched separately)",
+        "ru": "каналы (свои посты и реакции на посты убирайте в самом Telegram, комментарии к постам ищу отдельно)",
+        "en": "channels (remove your own posts and your reactions to posts in Telegram itself, "
+        "comments on posts are searched separately)",
     },
     "skip_unsupported": {"ru": "чаты неизвестного типа", "en": "chats of an unknown type"},
+    # --- app: where reactions were searched ---
+    "reactions_window": {
+        "ru": "Реакции ищу в сообщениях за последние {days}, более старые не проверяю.",
+        "en": "Reactions are searched in messages from the last {days}, older ones are not checked.",
+    },
+    "reactions_rechecked": {
+        "ru": "В чатах, которые уже проверялись, читаю новые сообщения и {days} до прошлой проверки.",
+        "en": "In chats checked before, only new messages and the {days} before the last check are read.",
+    },
+    "reactions_quiet": {
+        "ru": "Обсуждения каналов, где ваших комментариев не нашлось (реакции там не ищу): {count}",
+        "en": "Channel discussions with none of your comments (reactions there are not searched): {count}",
+    },
+    "reactions_refused": {
+        "ru": "Обсуждения каналов, где Telegram не дал проверить реакции: {count}",
+        "en": "Channel discussions where Telegram did not let reactions be checked: {count}",
+    },
+    "reactions_capped": {
+        "ru": "За один поиск читаю в чате до {cap} новых сообщений. Здесь их больше, "
+        "реакции проверены только до даты:",
+        "en": "One search reads up to {cap} new messages in a chat. These chats have more, "
+        "reactions are checked only up to:",
+    },
+    "reactions_capped_next": {
+        "ru": "Следующий поиск пойдёт дальше, если снять найденные в этих чатах реакции.",
+        "en": "The next search goes further once the reactions found in these chats are removed.",
+    },
     "nothing": {"ru": "ничего", "en": "nothing"},
     # --- app and cleanup: titles and time ---
     "title_comments_on_posts": {"ru": "{title} (комментарии к постам)", "en": "{title} (comments on posts)"},
@@ -396,6 +425,7 @@ PLURALS: dict[str, dict[str, tuple[str, ...]]] = {
     "chat_in": {"ru": ("чате", "чатах", "чатах"), "en": ("chat", "chats")},  # after «в»
     "group_in": {"ru": ("группе", "группах", "группах"), "en": ("group", "groups")},  # after «в»
     "minute": {"ru": ("минуту", "минуты", "минут"), "en": ("minute", "minutes")},
+    "day": {"ru": ("день", "дня", "дней"), "en": ("day", "days")},  # after «за последние»
     "day_older": {"ru": ("дня", "дней", "дней"), "en": ("day", "days")},  # after «старше»
 }
 
@@ -426,6 +456,17 @@ def plural(n: int, key: str) -> str:
     else:
         word = forms[2]
     return f"{n} {word}"
+
+
+def number(n: int) -> str:
+    """20 000 in Russian, 20,000 in English."""
+    text = f"{n:,}"
+    return text.replace(",", " ") if _lang == "ru" else text
+
+
+def date(moment: datetime) -> str:
+    """03.11.2026 in Russian, 2026-11-03 in English."""
+    return moment.strftime("%d.%m.%Y" if _lang == "ru" else "%Y-%m-%d")
 
 
 # --- which language -------------------------------------------------------------
