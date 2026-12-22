@@ -1,7 +1,10 @@
 name: tests
 
 on:
+  # A tag is not tested here: its commit was tested on main, and release.yml runs the tests itself.
+  # A Dependabot branch is tested by its pull request.
   push:
+    branches: ["**", "!dependabot/**"]
   pull_request:
 
 permissions:
