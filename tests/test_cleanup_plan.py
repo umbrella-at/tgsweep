@@ -90,6 +90,23 @@ async def test_comments_in_linked_discussion_group():
     assert target.message_ids == comments
 
 
+@pytest.mark.parametrize("linked, incomplete, asked, comments", [
+    (False, False, 0, 0), (True, False, 1, 1), (False, True, 1, 0), (True, True, 1, 1),
+], ids=["no discussion", "discussion", "min without one", "min with one"])
+async def test_only_a_channel_that_can_have_a_discussion_is_asked_about_it(linked, incomplete, asked, comments):
+    client = FakeClient()
+    channel = client.add_channel(300, "Channel", broadcast=True)
+    if linked:
+        discussion = client.add_channel(301, "Channel chat", dialog=False)
+        client.link(channel, discussion)
+        client.add_message(discussion, ME, "comment", date=OLD)
+    if incomplete:
+        channel.min, channel.has_link = True, False  # an incomplete entity: the flag may be missing
+    plan = await plan_for(client, Policy())
+    requests = [r for r in client.requests if type(r).__name__ == "GetFullChannelRequest"]
+    assert (len(requests), plan.comments) == (asked, comments)
+
+
 async def test_comments_skipped_in_my_own_discussion_group_unless_included():
     client = FakeClient()
     channel = client.add_channel(300, "My channel", broadcast=True, creator=True)

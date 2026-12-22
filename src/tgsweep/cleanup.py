@@ -418,7 +418,8 @@ async def build_plan(
         kind = guards.chat_kind(entity)
         reason = skip_reason(entity, me_id, policy)
         # The discussion group decides for itself through skip_reason, including the 'only' list.
-        if kind == "broadcast" and policy.include_comments and reason not in ("excluded", "forbidden"):
+        wanted = policy.include_comments and reason not in ("excluded", "forbidden")
+        if kind == "broadcast" and wanted and guards.may_have_discussion(entity):
             _, linked = await linked_chat(client, entity, sleep=waited)
             if linked is not None:
                 linked_id = guards.peer_id(linked)

@@ -149,6 +149,7 @@ class FakeClient:
 
     def link(self, channel: types.Channel, discussion: types.Channel) -> None:
         self.chats[utils.get_peer_id(channel)].linked = discussion
+        channel.has_link = True
 
     def set_admins(self, entity, users: list[types.User]) -> None:
         self.chats[utils.get_peer_id(entity)].admins = list(users)

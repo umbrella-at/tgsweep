@@ -71,6 +71,12 @@ def chat_kind(entity) -> str:
     return "other"
 
 
+def may_have_discussion(entity) -> bool:
+    """Whether a channel can have a discussion group. The flag comes with the chat list, so a channel without
+    one costs no request. A min entity is incomplete: its flags prove nothing."""
+    return bool(getattr(entity, "has_link", False) or getattr(entity, "min", False))
+
+
 def is_creator(entity) -> bool:
     return bool(getattr(entity, "creator", False))
 
