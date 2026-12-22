@@ -158,7 +158,7 @@ async def test_reaction_stop_keeps_the_rest_and_the_scan_position(sleeper):
 
     rest = await run(client, plan, outcome.remaining, policy, sleeper, state)
     assert rest.report.reactions == 3
-    assert state == {str(FIRST): scan_to}
+    assert state == {str(FIRST): (scan_to, NOW)}
 
 
 async def test_waits_show_in_progress_and_pauses_do_not(sleeper):
@@ -253,7 +253,7 @@ async def test_quiet_chats_keep_their_scan_position_and_the_next_search_skips_re
     first = await plan_for(client, Policy(), state)
     keep_empty_scans(first, state)
     quiet_target = next(t for t in first.targets if t.title == "Quiet")
-    assert state == {str(SECOND): quiet_target.reaction_scan_to}  # the chat with my reaction is not moved
+    assert state == {str(SECOND): (quiet_target.reaction_scan_to, NOW)}  # the chat with my reaction is not moved
 
     again = await plan_for(client, Policy(), state)
     assert next(t for t in again.targets if t.title == "Liked").reaction_ids == [reacted]

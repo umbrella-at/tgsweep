@@ -13,7 +13,7 @@ from fake import ME, NOW, FakeClient
 from test_laptop import ScriptedUI, no_sleep, run_sweep
 from test_reaction_limits import add, ago, discussion, found, mine_on, react, search
 from tgsweep.app import Stopper, reaction_notes
-from tgsweep.cleanup import Plan, Policy, Target, apply_in_batches, build_plan
+from tgsweep.cleanup import Plan, Policy, ScanPosition, Target, apply_in_batches, build_plan
 from tgsweep.home import Home
 from tgsweep.i18n import set_lang
 from tgsweep.journal import Journal
@@ -69,33 +69,94 @@ async def test_flood_wait_on_the_date_of_the_position_is_waited_out():
     assert found(plan) == [ids[1]] and plan.stats.history_read == 2  # still from the position, not the window
 
 
-async def test_nothing_left_up_to_the_position_starts_from_the_window():
+async def test_nothing_left_up_to_the_position_starts_right_after_it():
+    """The window would leave a gap here: the message came after the last check, but is older than 90 days."""
     client, state = FakeClient(), {}
     chat = client.add_channel(100, "G")
-    gone = add(client, chat, 50, 40)
-    await search(client, state)
+    gone = add(client, chat, 125, 121)
+    await search(client, state, now=ago(days=120))
     for msg_id in gone:
         client.chat_of(chat).messages.pop(msg_id)
-    liked = add(client, chat, 80, my_reaction=True)
+    liked = add(client, chat, 100, my_reaction=True)
     plan = await search(client, state)
-    assert found(plan) == liked and plan.resumed_chats == 0
+    assert found(plan) == liked and plan.resumed_chats == 1
 
 
 async def test_the_reread_days_come_from_the_policy():
     client, state = FakeClient(), {}
     add(client, client.add_channel(100, "G"), *range(30, 0, -1))
     await search(client, state)
-    assert [(await search(client, state, reactions_recheck_days=days)).stats.history_read for days in (0, 3)] == [1, 4]
+    assert [(await search(client, state, reactions_recheck_days=days)).stats.history_read for days in (0, 3)] == [0, 3]
     with pytest.raises(ValueError):
         Policy(reactions_recheck_days=-1)
 
 
-@pytest.mark.parametrize("content", ['{"version": 3, "reaction_scan": {"-1": 5}}', '["version", 2]', "{broken"])
+@pytest.mark.parametrize("content", ['{"version": 4, "reaction_scan": {"-1": 5}}', '["version", 2]', "{broken"])
 def test_a_state_file_this_version_did_not_write_means_no_positions(laptop, content):
-    laptop.save_state({"-1": 5})
-    assert laptop.load_state() == {"-1": 5}
+    laptop.save_state({"-1": ScanPosition(5, NOW)})
+    assert laptop.load_state() == {"-1": (5, NOW)}
     laptop.state_file.write_text(content, encoding="utf-8")
     assert laptop.load_state() == {}
+
+
+@pytest.mark.parametrize("checked", ["{}", '{"-1": "yesterday"}', '{"-1": 7}', '{"-1": "2026-11-13T12:00:00"}'])
+def test_a_position_without_a_readable_date_is_still_a_position(laptop, checked):
+    laptop.state_file.write_text(f'{{"version": 3, "reaction_scan": {{"-1": 5}}, "reaction_checked": {checked}}}')
+    assert laptop.load_state() == {"-1": (5, None)}
+    laptop.save_state(laptop.load_state())
+    assert laptop.load_state() == {"-1": (5, None)}
+
+
+async def test_the_date_of_the_check_moves_when_nothing_new_came():
+    client, state = FakeClient(), {}
+    add(client, client.add_channel(100, "G"), 12, 5, 1)
+    await search(client, state)
+    assert (await search(client, state, now=ago(days=-10))).stats.history_read == 3  # 12 days old at the last check
+    assert (await search(client, state, now=ago(days=-20))).stats.history_read == 1  # only the last one was fresh then
+
+
+async def test_the_date_of_the_check_moves_when_the_message_at_the_position_is_gone():
+    """The search stops at a message too fresh for it, after the position: everything before it was read."""
+    client, state = FakeClient(), {}
+    chat = client.add_channel(100, "G")
+    ids = add(client, chat, 9, 8)
+    await search(client, state)
+    client.chat_of(chat).messages.pop(ids[1])
+    add(client, chat, 0)
+    later = ago(days=-5)
+    await search(client, state, now=later, retention=7)
+    assert list(state.values()) == [(ids[1], later)]
+
+
+# --- a file that cannot be written ------------------------------------------------
+
+
+async def test_a_file_busy_for_a_moment_does_not_end_the_search(laptop, monkeypatch):
+    client, tries, plain = FakeClient(), [], Home.save_state
+    for n in range(3):
+        add(client, client.add_channel(100 + n, f"G{n}"), 3)
+
+    def busy(self, state):
+        tries.append(len(state))
+        if len(tries) in (1, 3):
+            raise PermissionError(13, "busy")
+        plain(self, state)
+
+    monkeypatch.setattr(Home, "save_state", busy)
+    assert await run_sweep(client, ScriptedUI(retention=0), laptop) == 0
+    assert tries == [1, 2, 3, 3] and len(laptop.load_state()) == 3
+
+
+async def test_a_file_that_cannot_be_written_at_all_is_an_error(laptop, monkeypatch):
+    client = FakeClient()
+    add(client, client.add_channel(100, "G"), 3)
+
+    def refused(self, state):
+        raise PermissionError(13, "read-only")
+
+    monkeypatch.setattr(Home, "save_state", refused)
+    with pytest.raises(PermissionError):
+        await run_sweep(client, ScriptedUI(retention=0), laptop)
 
 
 # --- a found reaction never slips past the position -----------------------------
@@ -108,7 +169,7 @@ async def test_a_reaction_left_for_later_in_the_reread_part_keeps_the_position()
     ids = add(client, chat, 9, 8, 7, 1)
     await search(client, state)
     saved = dict(state)
-    assert list(saved.values()) == [ids[3]]
+    assert list(saved.values()) == [(ids[3], NOW)]
     for msg_id in ids[:2]:
         react(client, chat, msg_id)
     policy = Policy(max_reactions_per_run=1)
@@ -120,6 +181,24 @@ async def test_a_reaction_left_for_later_in_the_reread_part_keeps_the_position()
     )
     assert batches[0] == saved and state == saved
     assert found(await search(client, state)) == [ids[1]]
+
+
+async def test_a_reaction_left_for_later_in_the_reread_part_keeps_the_date_of_the_check():
+    """The same stop, ten days after the last check. With the date of this search the next one would start
+    after the reaction that was left."""
+    client, state = FakeClient(), {}
+    chat = client.add_channel(100, "G")
+    ids = add(client, chat, 9, 8, 1)
+    await search(client, state)
+    for msg_id in ids[:2]:
+        react(client, chat, msg_id)
+    plan, batches = await search(client, state, now=ago(days=-10)), []
+    await apply_in_batches(
+        client, plan, plan.targets, Policy(max_reactions_per_run=1), me_id=ME, journal=Journal(None),
+        reaction_state=state, sleep=no_sleep, save_state=lambda: batches.append(1), should_stop=lambda: bool(batches),
+    )
+    assert not mine_on(client, chat, ids[0]) and mine_on(client, chat, ids[1])
+    assert found(await search(client, state, now=ago(days=-12))) == [ids[1]]
 
 
 async def test_a_stop_after_the_comments_leaves_the_reactions_for_the_next_run(laptop):
@@ -168,6 +247,17 @@ async def test_a_long_flood_or_a_lost_session_in_a_discussion_ends_the_search(er
         await search(client, {})
 
 
+async def test_a_flood_wait_that_ends_the_search_keeps_the_chats_before_it(laptop):
+    client = FakeClient()
+    first, second = client.add_channel(100, "G1"), client.add_channel(101, "G2")
+    last = add(client, first, 60, 5)[-1]
+    add(client, second, 5)
+    tries = failing_history(client, errors.FloodWaitError(request=None, capture=1), only=second)
+    with pytest.raises(errors.FloodWaitError):
+        await run_sweep(client, ScriptedUI(retention=0), laptop)
+    assert len(tries) == 11 and [at.msg_id for at in laptop.load_state().values()] == [last]
+
+
 async def test_a_refused_ordinary_group_still_ends_the_search():
     client = FakeClient()
     add(client, client.add_channel(100, "G"), 3)
@@ -181,12 +271,12 @@ async def test_a_refused_discussion_keeps_its_position():
     group, _ = discussion(client, 1, comment=True)
     client.chat_of(group).messages.popitem()  # the liked one: the first search finds nothing there
     await search(client, state)
-    saved = json.dumps(state)
+    saved = dict(state)
     assert str(utils.get_peer_id(group)) in state
     tries = failing_history(client, errors.ChannelPrivateError(request=None), only=group)
     plan = await search(client, state)
     assert tries == [group.id] and (plan.refused_discussions, plan.resumed_chats) == (1, 0)
-    assert json.dumps(state) == saved
+    assert state == saved
 
 
 # --- the whole block, word for word ---------------------------------------------

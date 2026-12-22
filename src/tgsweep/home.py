@@ -6,10 +6,12 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Mapping
 
 from . import i18n
+from .cleanup import ScanPosition
 from .errors import ConfigError
 from .files import DIR_MODE, secure_file, write_private
 from .i18n import t
@@ -20,8 +22,10 @@ API_ID_ENV = "TGSWEEP_API_ID"
 API_HASH_ENV = "TGSWEEP_API_HASH"
 API_HASH_RE = re.compile(r"^[0-9a-f]{32}$")
 # state.json without this number was written by 0.4.0 or older. Those versions moved the positions past
-# reactions put later on a message already read, so their positions are not used.
-STATE_VERSION = 2
+# reactions put later on a message already read, so their positions are not used. Version 2 (0.4.1) has
+# the positions without the dates of the checks.
+STATE_VERSION = 3
+READABLE_STATES = (2, STATE_VERSION)
 
 
 def default_root(env: Mapping[str, str] = os.environ) -> Path:
@@ -101,20 +105,24 @@ class Home:
 
     # --- reaction scan positions, so the next run does not scan the same messages again ---
 
-    def load_state(self) -> dict[str, int]:
+    def load_state(self) -> dict[str, ScanPosition]:
         try:
             data = json.loads(self.state_file.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
         except (OSError, ValueError):
             return {}  # a broken file only costs a longer scan
-        if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
+        if not isinstance(data, dict) or data.get("version") not in READABLE_STATES:
             return {}
-        scan = data.get("reaction_scan", {})
-        return {str(k): int(v) for k, v in scan.items() if isinstance(v, int)}
+        scan, checked = data.get("reaction_scan", {}), data.get("reaction_checked", {})
+        return {str(k): ScanPosition(int(v), _date(checked.get(k))) for k, v in scan.items() if isinstance(v, int)}
 
-    def save_state(self, reaction_scan: dict[str, int]) -> None:
-        write_private(self.state_file, json.dumps({"version": STATE_VERSION, "reaction_scan": reaction_scan}, indent=2))
+    def save_state(self, state: dict[str, ScanPosition]) -> None:
+        write_private(self.state_file, json.dumps({
+            "version": STATE_VERSION,
+            "reaction_scan": {chat: at.msg_id for chat, at in state.items()},
+            "reaction_checked": {chat: at.checked_on.isoformat() for chat, at in state.items() if at.checked_on},
+        }, indent=2))
 
     # --- the language chosen with --lang ---
 
@@ -132,6 +140,14 @@ class Home:
 
     def forget_lang(self) -> None:
         self.settings_file.unlink(missing_ok=True)
+
+
+def _date(text) -> datetime | None:
+    try:
+        date = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return date if date.tzinfo else None
 
 
 def parse_credentials(api_id: str, api_hash: str) -> tuple[int, str]:

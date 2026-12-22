@@ -10,13 +10,13 @@ import asyncio
 import math
 import signal
 import threading
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator, Protocol
 
 from . import cleanup, i18n
-from .cleanup import ApplyProgress, ApplyReport, Plan, Policy, ScanProgress, Target
+from .cleanup import ApplyProgress, ApplyReport, Plan, Policy, ScanPosition, ScanProgress, Target
 from .home import Home, shown_path
 from .i18n import plural, t
 from .journal import Journal
@@ -208,10 +208,20 @@ async def sweep(
 
     ui.say(t("searching"))
     reaction_state = home.load_state()
+    started = now()
+
+    def remember(target: Target) -> None:
+        """A search cut short (Ctrl+C, a lost connection) keeps the chats it has finished."""
+        cleanup.keep_empty_scan(target, reaction_state, started)
+        # A file that is busy for a moment must not end an hour of search: the next chat saves everything
+        # again, and after the search a file that still cannot be written is an error.
+        with suppress(OSError):
+            home.save_state(reaction_state)
+
     try:
         plan = await cleanup.build_plan(
-            client, me.id, policy, retention_days=retention, now=now(), reaction_state=reaction_state,
-            sleep=sleep, progress=lambda p: ui.progress(scan_line(p)),
+            client, me.id, policy, retention_days=retention, now=started, reaction_state=reaction_state,
+            sleep=sleep, progress=lambda p: ui.progress(scan_line(p)), on_checked=remember,
         )
     finally:
         ui.progress(None)
@@ -332,7 +342,7 @@ async def _pick_and_delete(
     policy: Policy,
     *,
     me_id: int,
-    reaction_state: dict[str, int],
+    reaction_state: dict[str, ScanPosition],
     save_state: Callable[[], None],
     sleep: Sleep,
     stopper: Stopper,

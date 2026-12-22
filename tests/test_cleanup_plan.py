@@ -151,7 +151,7 @@ async def test_live_scenario_offline(sleeper):
         assert rc.chosen_order is None
     search_mine = [m async for m in client.iter_messages(group, from_user="me")]
     assert search_mine == []
-    assert state[str(-1000000000100)] == 40
+    assert state[str(-1000000000100)] == (40, NOW)
 
 
 async def test_reaction_scan_is_incremental(sleeper):
@@ -161,14 +161,14 @@ async def test_reaction_scan_is_incremental(sleeper):
     state: dict[str, int] = {}
     plan = await plan_for(client, Policy(), state=state)
     await apply_plan(client, plan, me_id=ME, journal=Journal(None), reaction_state=state, sleep=sleeper)
-    assert state[str(-1000000000100)] == first.id
+    assert state[str(-1000000000100)] == (first.id, NOW)
 
     later = client.add_message(group, SECOND, "y", date=OLD + timedelta(hours=1), my_reaction=True)
     client.calls.clear()
     plan2 = await plan_for(client, Policy(), state=state)
     assert plan2.targets[0].reaction_ids == [later.id]
     scans = [c for name, c in client.calls if name == "iter_messages" and c["reverse"]]
-    assert [c["offset_date"] for c in scans] == [first.date - timedelta(days=14)]  # not the whole window again
+    assert [c["offset_date"] for c in scans] == [NOW - timedelta(days=14)]  # not the whole window again
 
 
 async def test_floodwait_during_plan(sleeper):
@@ -275,7 +275,7 @@ async def test_reaction_limit_rewinds_the_scan_so_the_rest_comes_next_run(sleepe
     assert plan.targets[0].reaction_ids == reacted[:2]
     assert plan.deferred_reactions == 3
     await apply_plan(client, plan, me_id=ME, journal=Journal(None), reaction_state=state, sleep=sleeper)
-    assert state == {"-1000000000100": reacted[2] - 1}
+    assert state == {"-1000000000100": (reacted[2] - 1, NOW)}
 
     second = narrowed(p := await plan_for(client, policy, state=state), p.targets, policy)
     assert second.targets[0].reaction_ids == reacted[2:4]
