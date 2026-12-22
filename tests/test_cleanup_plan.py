@@ -168,7 +168,7 @@ async def test_reaction_scan_is_incremental(sleeper):
     plan2 = await plan_for(client, Policy(), state=state)
     assert plan2.targets[0].reaction_ids == [later.id]
     scans = [c for name, c in client.calls if name == "iter_messages" and c["reverse"]]
-    assert [c["offset_date"] for c in scans] == [OLD - timedelta(days=14)]  # not the whole window again
+    assert [c["offset_date"] for c in scans] == [first.date - timedelta(days=14)]  # not the whole window again
 
 
 async def test_floodwait_during_plan(sleeper):

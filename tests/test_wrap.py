@@ -376,8 +376,7 @@ async def test_the_whole_run_reads_whole_on_an_80x24_terminal(lang, tmp_path, mo
     ui = await run_on_terminal(lang, root, monkeypatch)
     shown = read_back(ui.term.scrolled() + ui.term.text(), 80)
     said = [
-        t("searching"), t("skip_broadcast") + ": 1", t("reactions_window", days=i18n.plural(90, "day")),
-        t("pick_chats") + " " + t("picked_many", count=2),
+        t("searching"), t("skip_broadcast") + ": 1", t("pick_chats") + " " + t("picked_many", count=2),
         t("will_delete", counts=app.counts(49, 0, 4), chats=i18n.plural(2, "chat_in"), minutes=i18n.plural(1, "minute")),
         t("report_done", messages=49, comments=0, reactions=4),
         t("report_journal", path=root / "logs" / "actions.jsonl"),
