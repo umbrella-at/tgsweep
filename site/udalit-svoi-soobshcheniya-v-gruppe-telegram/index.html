@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://gc.zgo.at; connect-src 'self' https://*.goatcounter.com; img-src 'self' data: https://*.goatcounter.com; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Как удалить все свои сообщения в группе Telegram: 4 способа</title>
+<meta name="description" content="Как удалить все свои сообщения в группе Телеграм, если вы не админ: вручную, через админа, скриптом или бесплатной программой сразу во всех группах. И что не сработает.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F3F5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1621" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://tgsweep.atworks.dev/udalit-svoi-soobshcheniya-v-gruppe-telegram/">
+<meta property="og:title" content="Как удалить все свои сообщения в группе Telegram: 4 способа">
+<meta property="og:description" content="Вручную, через админа, скриптом или бесплатной программой сразу во всех группах. И что не сработает.">
+<meta property="og:site_name" content="tgsweep">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:image" content="https://tgsweep.atworks.dev/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Удалите свои старые сообщения из групп Telegram: окно программы, где отмечены чаты для удаления">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://tgsweep.atworks.dev/udalit-svoi-soobshcheniya-v-gruppe-telegram/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/golos-text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#ways">К способам</a>
+
+<header class="top wrap">
+  <a class="brand" href="/">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><circle cx="11" cy="16" r="4.5" class="mark-full"/><circle cx="22" cy="16" r="3.6" class="mark-ring"/></svg>
+    tgsweep
+  </a>
+  <nav aria-label="Разделы">
+    <a href="/">О программе</a>
+    <a href="/#install">Установка</a>
+    <a href="/#faq">Вопросы</a>
+    <a href="https://github.com/umbrella-at/tgsweep">GitHub</a>
+  </nav>
+</header>
+
+<main class="guide wrap">
+  <h1>Как удалить все свои сообщения в&nbsp;группе Telegram</h1>
+  <p class="lead">Кнопки «удалить всё, что я написал» в Telegram нет. Обычному участнику доступны четыре способа.</p>
+
+  <div class="table" id="ways">
+    <table>
+      <thead><tr><th scope="col">Способ</th><th scope="col">Когда подходит</th><th scope="col">Что нужно</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><a href="#manual">Вручную</a></th><td>Одна группа, десятки сообщений</td><td>Только Telegram</td></tr>
+        <tr><th scope="row"><a href="#admin">Через админа</a></th><td>Одна группа, админ отвечает</td><td>Согласие админа</td></tr>
+        <tr><th scope="row"><a href="#script">Скриптом</a></th><td>Вы запускали программы на Python</td><td>Компьютер и ключ Telegram API</td></tr>
+        <tr><th scope="row"><a href="#tgsweep">Программой tgsweep</a></th><td>Много групп, сотни и тысячи сообщений</td><td>Компьютер и ключ Telegram API</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="manual">Вручную в самом Telegram</h2>
+  <ol>
+    <li>Откройте группу, нажмите на её название и выберите «Поиск».</li>
+    <li>Нажмите значок человечка и выберите себя. Останутся только ваши сообщения.</li>
+    <li>Перейдите к сообщению, выделите его и другие свои рядом, нажмите «Удалить». Если Telegram спросит, удалять ли у всех, согласитесь.</li>
+  </ol>
+  <p>За один раз выделяется до 100 сообщений. Комментарии под постами каналов лежат в отдельных группах обсуждений, их придётся искать там.</p>
+
+  <h2 id="admin">Попросить админа</h2>
+  <p>Админ с правом удалять сообщения может стереть всё, что написал один участник, за одно действие. Напишите ему в личные сообщения и скажите, что хотите остаться в группе: рядом с этим действием есть и блокировка.</p>
+
+  <h2 id="script">Готовым скриптом</h2>
+  <p>На GitHub есть открытые скрипты, которые входят в ваш аккаунт и удаляют ваши сообщения в выбранной группе: <a href="https://github.com/gurland/telegram-delete-all-messages">telegram-delete-all-messages</a>, <a href="https://github.com/en9inerd/tgeraser">TgEraser</a>, <a href="https://github.com/rusq/wipemychat">wipemychat</a>. Понадобится бесплатный ключ с my.telegram.org. Такая программа входит в ваш аккаунт целиком, поэтому берите только ту, чей код открыт. К tgsweep это тоже относится.</p>
+
+  <h2 id="tgsweep">Программой tgsweep</h2>
+  <p>tgsweep сделал автор этой страницы. Программа бесплатная, код открыт, работает на Windows, macOS и Linux. Она сама проходит по всем вашим группам:</p>
+  <ol>
+    <li>Находит ваши сообщения, комментарии к постам каналов и реакции за последние 90 дней.</li>
+    <li>Показывает, сколько их в каждой группе. Вы отмечаете, где удалить.</li>
+    <li>Просит ввести число сообщений и только после этого удаляет.</li>
+  </ol>
+  <p>Можно оставить свежую переписку и удалить только то, что старше 1, 2, 7 или 30 дней. Личные чаты программа не открывает. Запускается она в терминале, на сайте есть инструкция по шагам. Если групп много, первый поиск займёт около часа.</p>
+  <div class="actions">
+    <a class="button" href="/#install">Как установить</a>
+    <a class="button quiet" href="https://github.com/umbrella-at/tgsweep">Исходный код</a>
+  </div>
+
+  <h2 id="wrong">Что не сработает</h2>
+  <p><strong>Выйти из группы.</strong> Сообщения останутся, и удалить их станет труднее. Для групп, из которых вы уже вышли, в tgsweep есть <a href="/#left-groups">отдельная команда</a>.</p>
+  <p><strong>Добавить бота с командой вроде /clean.</strong> Чтобы бот удалял сообщения участников, админ должен дать ему права. И даже с ними бот не удалит то, что старше 48 часов: это ограничение Telegram.</p>
+
+  <h2 id="left">Что останется после удаления</h2>
+  <p>Из группы сообщения исчезнут у всех, вернуть их нельзя. Но админы ещё 48 часов видят удалённое в «Недавних действиях». И никуда не денутся копии: скриншоты, экспорт чата у других участников, базы ботов, которые собирают сообщения из открытых групп.</p>
+</main>
+
+<footer class="foot wrap">
+  <div class="foot-in">
+    <p>tgsweep, лицензия MIT. Неофициальная программа, с Telegram не связана.</p>
+    <p>Сайт считает посещения через GoatCounter без cookies и без личных данных: число просмотров, с какого сайта пришли, браузер, система, страна и ширина экрана.</p>
+    <p><a href="/">Главная страница tgsweep</a></p>
+  </div>
+</footer>
+<script data-goatcounter="https://umbrella.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
