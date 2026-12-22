@@ -348,13 +348,19 @@ def test_the_command_line_exits_1_with_the_reason(capsys):
 
 def test_the_newest_python_of_the_package_is_tested():
     # uv gives a newcomer the newest Python, so the newest one the package lists must run in CI and
-    # in the release tests. The matrix is the one the brief set: 4 versions on 3 systems, 12 jobs.
+    # in the release tests. 4 versions on 3 systems; on macOS one job runs them all, runners are short there.
     project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     listed = [c.rsplit(" :: ", 1)[1] for c in project["classifiers"]
               if re.fullmatch(r"Programming Language :: Python :: 3\.\d+", c)]
     assert listed == ["3.11", "3.12", "3.13", "3.14", "3.15"]
-    matrix = workflow(WORKFLOWS / "tests.yml")["jobs"]["test"]["strategy"]["matrix"]
-    assert matrix == {"os": ["ubuntu-latest", "macos-latest", "windows-latest"], "python": ["3.11", "3.13", "3.14", "3.15"]}
+    jobs = workflow(WORKFLOWS / "tests.yml")["jobs"]
+    matrix = jobs["test"]["strategy"]["matrix"]
+    assert matrix == {"os": ["ubuntu-latest", "windows-latest"], "python": ["3.11", "3.13", "3.14", "3.15"]}
+    assert jobs["macos"]["runs-on"] == "macos-latest"
+    script = "\n".join(step.get("run", "") for step in jobs["macos"]["steps"])
+    assert re.search(r"for python in (.+); do", script)[1].split() == matrix["python"]
+    for step in jobs["test"]["steps"]:  # the same commands as on the other systems
+        assert step.get("run", "").replace("${{ matrix.python }}", '"$python"') in script
     assert listed[-1] in matrix["python"] and listed[0] in matrix["python"]
     runs = [step.get("run", "") for step in workflow()["jobs"]["test"]["steps"]]
     assert f"uv sync --locked --python {listed[-1]}" in runs
