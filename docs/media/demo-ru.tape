@@ -43,6 +43,15 @@ Down
 Sleep 1s
 Enter
 
+Wait+Screen@10s /искать ваши реакции/
+Sleep 1.8s
+Enter
+
+Wait+Screen@10s /на постах каналов/
+Sleep 1.5s
+Screenshot docs/media/check/demo-ru-0-questions.png
+Enter
+
 Wait+Screen@30s /Отметьте чаты/
 Sleep 1.5s
 Screenshot docs/media/check/demo-ru-1-search.png

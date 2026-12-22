@@ -67,12 +67,14 @@
       <div class="term-bar" aria-hidden="true">tgsweep</div>
       <div class="term-body">
 <pre class="lines"><span class="q">?</span><span class="b"> Which of your messages to delete? </span><span class="ans">Older than 7 days</span>
-Looking for your messages in groups and your comments on posts. With many groups the first search can take about an hour. You can stop it at any time (Ctrl+C): the chats already checked are remembered, and the next search is faster.
+<span class="q">?</span><span class="b"> How far back should tgsweep look for your reactions? </span><span class="ans">Last 90 days</span>
+<span class="q">?</span><span class="b"> Look for your reactions on channel posts too? </span><span class="ans">No</span>
+Looking for your messages in groups and your comments on posts. With many chats the search can take long. You can stop it at any time (Ctrl+C): what is already checked is remembered, and the next search is faster.
 Search took 50 s, 21 chats checked.
 Left alone:
   private chats and bots (never opened): 3
   chats you created (skipped so your own group is not emptied): 1
-  channels (remove your own posts and your reactions to posts in Telegram itself, comments on posts are searched separately): 1
+  channels (delete your own posts in Telegram itself, comments on posts are searched separately): 1
 Reactions are searched in messages from the last 90 days, older ones are not checked.
 <span id="demo-question"><span class="q">?</span><span class="b"> Select the chats to delete your messages from: </span><span id="demo-instr">(arrows move, space selects, a selects all, Enter continues)</span></span></pre>
 <div id="demo-list" class="opts" role="listbox" tabindex="0" aria-multiselectable="true" aria-label="Chats to delete your messages from" aria-activedescendant="demo-0">
@@ -264,10 +266,22 @@ api_hash (hidden while typing): <span class="cur" aria-hidden="true"></span></pr
  » Older than 7 days
    Older than 30 days</pre></div>
           </figure>
-          <p>Then the program searches for your messages. With many groups the first search can take about an hour. At the bottom you can see which chat it is checking. You can stop the search at any time with <kbd>Ctrl</kbd>+<kbd>C</kbd>: the chats already checked are remembered, and the next search is faster.</p>
+          <p>Next come two questions about reactions. Finding them takes longer than finding messages: the program has to read the chats one message after another. If you are not sure, press <kbd>Enter</kbd> twice: it checks the messages in your groups from the last 90 days. For a quick search there is “Last 7 days”, but not when you delete only messages older than 7 or 30 days.</p>
           <figure class="shot">
             <div class="term"><div class="term-bar" aria-hidden="true">Terminal</div><pre class="term-body"><span class="q">?</span><span class="b"> Which of your messages to delete? </span><span class="ans">Older than 7 days</span>
-Looking for your messages in groups and your comments on posts. With many groups the first search can take about an hour. You can stop it at any time (Ctrl+C): the chats already checked are remembered, and the next search is faster.
+<span class="q">?</span><span class="b"> How far back should tgsweep look for your reactions? </span>(arrows and Enter)
+ » Last 90 days
+   Last year, can take several hours
+   All time, takes the longest
+   Do not look for reactions
+</pre></div>
+          </figure>
+          <p>Then the program searches. With many groups a search of 90 days takes about an hour, a year takes several hours, and without reactions it takes a few minutes. At the bottom you can see which chat it is checking. You can stop the search at any time with <kbd>Ctrl</kbd>+<kbd>C</kbd>: what is already checked is remembered, and the next search is faster.</p>
+          <figure class="shot">
+            <div class="term"><div class="term-bar" aria-hidden="true">Terminal</div><pre class="term-body"><span class="q">?</span><span class="b"> Which of your messages to delete? </span><span class="ans">Older than 7 days</span>
+<span class="q">?</span><span class="b"> How far back should tgsweep look for your reactions? </span><span class="ans">Last 90 days</span>
+<span class="q">?</span><span class="b"> Look for your reactions on channel posts too? </span><span class="ans">No</span>
+Looking for your messages in groups and your comments on posts. With many chats the search can take long. You can stop it at any time (Ctrl+C): what is already checked is remembered, and the next search is faster.
 / 0:19 Chat 9 of 21 · looking for your messages, 60 found so far · Spanish club</pre></div>
           </figure>
         </div>
@@ -283,7 +297,7 @@ Looking for your messages in groups and your comments on posts. With many groups
 Left alone:
   private chats and bots (never opened): 3
   chats you created (skipped so your own group is not emptied): 1
-  channels (remove your own posts and your reactions to posts in Telegram itself, comments on posts are searched separately): 1
+  channels (delete your own posts in Telegram itself, comments on posts are searched separately): 1
 Reactions are searched in messages from the last 90 days, older ones are not checked.
 <span class="q">?</span><span class="b"> Select the chats to delete your messages from: </span>(arrows move, space selects, a selects all, Enter continues)
    <span class="rv">● Building neighbors: 37 messages</span>
@@ -403,11 +417,13 @@ You are signed out on this computer.</pre></div>
   </details>
   <details>
     <summary>How long does it take?</summary>
-    <p>With many groups the first search can take about an hour. You can stop it at any time: the chats already checked are remembered, and the next search is faster. Before deleting, the program tells you roughly how many minutes it will take. It deletes messages in batches of 100 with a 4 second pause and removes reactions one by one: a thousand messages take less than a minute, a hundred reactions about seven minutes. If Telegram asks to wait, it takes longer.</p>
+    <p>It depends on how many groups you have and how far back to look for reactions. With many groups a search of 90 days takes about an hour, a year takes several hours, and without reactions it takes a few minutes. You can stop it at any time: what is already checked is remembered, and the next search is faster. Before deleting, the program tells you roughly how many minutes it will take. It deletes messages in batches of 100 with a 4 second pause and removes reactions one by one: a thousand messages take less than a minute, a hundred reactions about seven minutes. If Telegram asks to wait, it takes longer.</p>
   </details>
   <details>
     <summary>Will it find my old reactions?</summary>
-    <p>Telegram has no search for your own reactions, so the program goes through the chats message by message. The first search reads the last 90 days, the next ones read new messages and the two weeks before the last check. It does not look for reactions on channel posts or in groups you have left. After the search the program says where it stopped. Your own messages and comments it finds from any time.</p>
+    <p>Yes, if you choose the right period: 7 days, 90 days, a year or all time. 90 days is preselected. Telegram has no search for your own reactions, so the program goes through the chats message by message, and the longer the period, the longer the search. Your own messages and comments it finds from any time.</p>
+    <p>It looks for reactions on channel posts only if you say so in the second question. Your own posts it never touches. It does not look for reactions in groups you have left. Paid reactions cannot be taken back, so it does not offer them.</p>
+    <p>The next search reads only what was not read yet and the two weeks before the last check. If you put a reaction on a message older than two weeks after that message was checked, the program does not find it. To check everything again, delete the file <samp>state.json</samp> in the program's folder.</p>
   </details>
   <details id="left-groups">
     <summary>I left a group, and my messages are still there</summary>

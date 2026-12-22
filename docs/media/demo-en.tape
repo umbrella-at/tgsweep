@@ -43,6 +43,15 @@ Down
 Sleep 1s
 Enter
 
+Wait+Screen@10s /look for your reactions/
+Sleep 1.8s
+Enter
+
+Wait+Screen@10s /on channel posts/
+Sleep 1.5s
+Screenshot docs/media/check/demo-en-0-questions.png
+Enter
+
 Wait+Screen@30s /Select the chats/
 Sleep 1.5s
 Screenshot docs/media/check/demo-en-1-search.png

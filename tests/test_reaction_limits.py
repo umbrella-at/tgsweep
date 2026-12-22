@@ -10,7 +10,8 @@ from telethon import errors, utils
 
 from fake import ME, NOW, FakeClient
 from test_laptop import ScriptedUI, no_sleep, run_sweep
-from tgsweep.cleanup import Policy, build_plan, keep_empty_scans
+from test_reaction_depth import ALL_TIME, NONE, QUARTER, WEEK, YEAR, Answers
+from tgsweep.cleanup import Policy, build_plan
 from tgsweep.home import Home
 from tgsweep.i18n import set_lang
 
@@ -18,12 +19,13 @@ pytestmark = pytest.mark.anyio
 
 OTHER = 4000
 WINDOW = "Реакции ищу в сообщениях за последние 90 дней, более старые не проверяю."
-RECHECKED = "В чатах, которые уже проверялись, читаю новые сообщения и 14 дней до прошлой проверки."
+RECHECKED = "В чатах, которые уже проверялись, читаю только непрочитанное и 14 дней до прошлой проверки."
 QUIET = "Обсуждения каналов, где ваших комментариев не нашлось (реакции там не ищу): 3"
 CLOSED = "Обсуждения каналов, где Telegram не дал проверить реакции: 1"
-CAPPED = "За один поиск читаю в чате до 100 новых сообщений. Здесь их больше, реакции проверены только до даты:"
-CAPPED_NEXT = "Следующий поиск пойдёт дальше, если снять найденные в этих чатах реакции."
-CHANNELS = "каналы (свои посты и реакции на посты убирайте в самом Telegram, комментарии к постам ищу отдельно): 1"
+CLOSED_CHANNELS = "Каналы, где Telegram не дал проверить реакции: 1"
+CAPPED = "За один поиск читаю в чате до 100 новых сообщений. Здесь их больше, реакции проверены только с даты:"
+CAPPED_NEXT = "Следующий поиск продолжит с более старых сообщений."
+CHANNELS = "каналы (свои посты удаляйте в самом Telegram, комментарии к постам ищу отдельно): 1"
 
 
 @pytest.fixture
@@ -55,15 +57,14 @@ def mine_on(client, chat, msg_id: int) -> bool:
 
 
 def history_reads(client, chat) -> int:
+    """Walks through the history of the chat. A search for my messages asks for them by sender instead."""
     pid = utils.get_peer_id(chat)
-    return sum(1 for name, c in client.calls if name == "iter_messages" and c["entity"] == pid and c["reverse"])
+    return sum(1 for name, c in client.calls if name == "iter_messages" and c["entity"] == pid and c["from_user"] is None)
 
 
 async def search(client, state, *, retention=0, now=NOW, **policy):
-    plan = await build_plan(client, ME, Policy(**policy), retention_days=retention, now=now,
+    return await build_plan(client, ME, Policy(**policy), retention_days=retention, now=now,
                             reaction_state=state, sleep=no_sleep)
-    keep_empty_scans(plan, state)
-    return plan
 
 
 def found(plan) -> list[int]:
@@ -99,22 +100,24 @@ async def test_the_next_search_reads_two_weeks_back_not_the_whole_window():
     assert 14 <= (await search(client, state)).stats.history_read <= 16
 
 
-async def test_a_long_break_leaves_no_gap():
-    """The last search was 120 days ago: everything since then is read, not only the last 90 days."""
+async def test_a_gap_after_a_long_break_is_not_taken_for_read():
+    """The last search was 120 days ago, this one reads 90 days back: a longer one must read what is between."""
     client, state = FakeClient(), {}
     chat = client.add_channel(100, "G")
     add(client, chat, 121)
     await search(client, state, now=ago(days=120))
     liked = add(client, chat, 100, my_reaction=True)
-    assert found(await search(client, state)) == liked
+    add(client, chat, 1)
+    assert found(await search(client, state)) == []
+    assert found(await search(client, state, reactions_window_days=365)) == liked
 
 
-async def test_a_search_for_older_messages_does_not_move_the_position_back():
+async def test_a_search_for_older_messages_does_not_move_the_check_back():
     client, state = FakeClient(), {}
     add(client, client.add_channel(100, "G"), 40, 10, 1)
     await search(client, state)
     before = json.dumps(state, default=str)
-    await search(client, state, retention=7)
+    await search(client, state, retention=30)
     assert json.dumps(state, default=str) == before
 
 
@@ -130,7 +133,7 @@ async def test_flood_wait_inside_the_reread_part_loses_nothing():
     async def flaky(entity, limit=None, **kw):
         n = 0
         async for msg in plain(entity, limit, **kw):
-            if kw.get("reverse") and n == 5 and not waited:
+            if kw.get("from_user") is None and n == 5 and not waited:
                 waited.append(True)
                 raise errors.FloodWaitError(request=None, capture=3)
             n += 1
@@ -141,19 +144,20 @@ async def test_flood_wait_inside_the_reread_part_loses_nothing():
     assert waited
 
 
-async def test_positions_saved_by_older_versions_are_not_used(laptop):
-    """0.4.0 moved past reactions put later: the first search of this version reads the window again."""
+@pytest.mark.parametrize("version", [{}, {"version": 2}, {"version": 3}], ids=["0.4.0", "0.4.1", "0.4.2"])
+async def test_positions_saved_by_older_versions_are_not_used(laptop, version):
+    """One position per chat does not say where its search started: this version reads the window again."""
     client = FakeClient()
     chat = client.add_channel(100, "G")
     liked = add(client, chat, 60, my_reaction=True)[0]
     last = add(client, chat, 1)[0]
-    old = {"reaction_scan": {str(utils.get_peer_id(chat)): last}}
+    old = {**version, "reaction_scan": {str(utils.get_peer_id(chat)): last}}
     laptop.state_file.write_text(json.dumps(old), encoding="utf-8")
     first, second = ScriptedUI(retention=0), ScriptedUI(retention=0)
     await run_sweep(client, first, laptop)
     assert first.rows == ["G: 1 реакция"] and not mine_on(client, chat, liked)
     await run_sweep(client, second, laptop)
-    assert RECHECKED in second.text and RECHECKED not in first.text  # its own positions are used
+    assert RECHECKED in second.text and RECHECKED not in first.text  # its own state is used
 
 
 # --- the cap on one chat -------------------------------------------------------
@@ -164,9 +168,9 @@ async def test_a_busy_chat_is_read_to_the_end_over_several_searches():
     client, state = FakeClient(), {}
     chat = client.add_channel(100, "Busy")
     ids = add(client, chat, *(5 - i / 1000 for i in range(250)))
-    react(client, chat, ids[240])
+    react(client, chat, ids[10])
     runs = [found(await search(client, state, reactions_scan_cap=100)) for _ in range(3)]
-    assert runs == [[], [], [ids[240]]]
+    assert runs == [[], [], [ids[10]]]
 
 
 @pytest.mark.parametrize("lang, date", [("ru", "%d.%m.%Y"), ("en", "%Y-%m-%d")])
@@ -180,7 +184,7 @@ async def test_the_run_names_the_chat_and_the_date_where_it_stopped(laptop, lang
     ui = ScriptedUI(retention=1)
     await run_sweep(client, ui, laptop, policy=Policy(reactions_scan_cap=100))
     lines = ui.text.splitlines()
-    stopped = f"  Busy: {ago(days=ages[99]).strftime(date)}"
+    stopped = f"  Busy: {ago(days=ages[50]).strftime(date)}"  # the newest 100 of the 150 were read
     assert stopped in lines and not any(line.startswith("  Calm") for line in lines)
     if lang == "ru":
         at = lines.index(CAPPED)
@@ -200,20 +204,29 @@ async def test_the_window_is_named_even_when_nothing_is_found(laptop):
     assert RECHECKED not in ui.text and "За один поиск" not in ui.text
 
 
-async def test_the_numbers_come_from_the_policy(laptop):
+@pytest.mark.parametrize("depth, words", [
+    (WEEK, "Реакции ищу в сообщениях за последние 7 дней, более старые не проверяю."),
+    (QUARTER, WINDOW),
+    (YEAR, "Реакции ищу в сообщениях за последние 365 дней, более старые не проверяю."),
+    (ALL_TIME, "Реакции ищу в сообщениях за всё время."),
+])
+async def test_the_window_named_is_the_one_chosen(laptop, depth, words):
     client = FakeClient()
     add(client, client.add_channel(100, "G"), 3)
-    ui = ScriptedUI(retention=0)
-    await run_sweep(client, ui, laptop, policy=Policy(reactions_window_days=21))
-    assert "за последние 21 день," in ui.text
+    ui = Answers(depth=depth)
+    await run_sweep(client, ui, laptop)
+    assert words in ui.text.splitlines()
 
 
-async def test_no_word_about_reactions_when_they_are_not_searched(laptop):
+@pytest.mark.parametrize("off", [{"include_reactions": False}, {"max_reactions_per_run": 0}])
+async def test_a_policy_without_reactions_asks_nothing_and_says_nothing_about_them(laptop, off):
     client = FakeClient()
-    add(client, client.add_channel(100, "G"), 3)
-    ui = ScriptedUI(retention=0)
-    await run_sweep(client, ui, laptop, policy=Policy(include_reactions=False))
-    assert "Реакции ищу" not in ui.text
+    chat = client.add_channel(100, "G")
+    add(client, chat, 3)
+    ui = Answers()
+    await run_sweep(client, ui, laptop, policy=Policy(**off))
+    assert [question for question, _, _ in ui.asked] == ["Какие ваши сообщения удалить?"]
+    assert "еакции" not in ui.text and history_reads(client, chat) == 0
 
 
 async def test_channel_posts_stay_untouched_and_the_run_says_so(laptop):
@@ -260,7 +273,7 @@ async def test_a_refused_discussion_does_not_stop_the_search(laptop):
     plain = client.iter_messages
 
     async def refusing(entity, limit=None, **kw):
-        if kw.get("reverse") and entity is closed:
+        if kw.get("from_user") is None and entity is closed:
             raise errors.ChannelPrivateError(request=None)
         async for msg in plain(entity, limit, **kw):
             yield msg
@@ -270,3 +283,27 @@ async def test_a_refused_discussion_does_not_stop_the_search(laptop):
     assert await run_sweep(client, ui, laptop) == 0
     assert sorted(ui.rows) == ["G: 1 сообщение", "News 1 (комментарии к постам): 1 комментарий"]
     assert CLOSED in ui.text.splitlines()
+
+
+async def test_a_refused_channel_does_not_stop_the_search_either(laptop):
+    client = FakeClient()
+    closed = client.add_channel(500, "Closed", broadcast=True)
+    open_one = client.add_channel(501, "Open", broadcast=True)
+    for channel in (closed, open_one):
+        add(client, channel, 3, my_reaction=True)
+    client.search_errors[utils.get_peer_id(closed)] = errors.ChannelPrivateError(request=None)
+    ui = Answers(posts=True, pick=lambda rows: [])
+    assert await run_sweep(client, ui, laptop) == 0
+    assert ui.rows == ["Open (реакции на посты): 1 реакция"]
+    assert CLOSED_CHANNELS in ui.text.splitlines() and CLOSED not in ui.text
+
+
+async def test_comments_deleted_by_a_run_without_reactions_still_lead_back_to_the_discussion(laptop):
+    """Only my comments say that I was in a discussion. Once they are gone, the saved state has to say it."""
+    client = FakeClient()
+    group, liked = discussion(client, 1, comment=True)
+    await run_sweep(client, Answers(depth=NONE), laptop)
+    assert client.ids_in(group) == [liked] and history_reads(client, group) == 0
+    ui = Answers()
+    await run_sweep(client, ui, laptop)
+    assert ui.rows == ["News 1 (комментарии к постам): 1 реакция"] and not mine_on(client, group, liked)

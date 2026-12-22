@@ -469,10 +469,13 @@ class TerminalUI:
         except (KeyboardInterrupt, EOFError):
             return None
 
-    async def choose(self, question: str, choices: list[tuple[str, int]]) -> int | None:
+    async def choose(self, question: str, choices: list[tuple[str, int]], default: int | None = None) -> int | None:
         return await self._answer(questionary.select(
             question,
             choices=[questionary.Choice(title=label, value=value) for label, value in choices],
+            default=default,
+            # Without this the default stays in reverse video after the cursor has left it, as if still chosen.
+            style=questionary.Style([("selected", "noreverse")]),
             instruction=choose_hint(),
             **self.io,
         ))

@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Awaitable, Callable, NamedTuple
+from typing import Awaitable, Callable
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -25,6 +25,7 @@ from . import guards, i18n
 from .errors import ConfigError
 from .journal import Journal
 from .net import SESSION_LOST_ERRORS, flood_retry, linked_chat
+from .reactions import ChatReactions, scan_reactions
 
 Sleep = Callable[[float], Awaitable[None]]
 ShouldStop = Callable[[], bool]
@@ -40,6 +41,7 @@ PLAN_TTL = timedelta(minutes=15)
 # A plan the daily check sends: the owner may see it hours later, and nothing goes without their ticks.
 OFFER_TTL = timedelta(hours=12)
 DELETE_CHUNK = 100
+CAPPED_WINDOW_DAYS = 90  # searches of reactions up to this deep stop at Policy.reactions_scan_cap
 
 
 class PlanExpired(Exception):
@@ -54,11 +56,14 @@ class Policy(BaseModel):
     include_dms: bool = False
     include_comments: bool = True
     include_reactions: bool = True
-    reactions_window_days: int = Field(default=90, ge=1)
+    reactions_window_days: int = Field(default=90, ge=0)  # 0: messages of any age
+    # Reactions on the posts of channels. My own posts there are never collected and never deleted.
+    reactions_on_posts: bool = False
     # The next searches read again the messages that were at most this old at the last check of the chat:
     # a reaction can be put later on a message that was already read.
     reactions_recheck_days: int = Field(default=14, ge=0)
     reactions_scan_cap: int = Field(default=20000, ge=100)  # new messages read in one chat by one search
+    reactions_save_every: int = Field(default=5000, ge=1)  # messages read in one chat between two saves
     include: list[int] = Field(default_factory=list)
     exclude: list[int] = Field(default_factory=list)
     # Test mode: when not empty, nothing outside these chat ids is ever touched.
@@ -82,6 +87,15 @@ class Policy(BaseModel):
     def searches_reactions(self) -> bool:
         """A zero reaction batch means reactions stay: they are not even searched, so none is confirmed in vain."""
         return self.include_reactions and self.max_reactions_per_run > 0
+
+    @property
+    def searches_posts(self) -> bool:
+        return self.searches_reactions and self.reactions_on_posts
+
+    @property
+    def scan_cap(self) -> int | None:
+        """The limit keeps the everyday searches short. A search of a year or of all time goes to the end."""
+        return self.reactions_scan_cap if 0 < self.reactions_window_days <= CAPPED_WINDOW_DAYS else None
 
     def effective_retention(self, bot_choice: int) -> int:
         """In test mode the policy value wins over the retention the owner picked."""
@@ -116,7 +130,7 @@ def skip_reason(entity, me_id: int, policy: Policy) -> str | None:
     if kind == "other":
         return "unsupported"
     included = chat_id in policy.include
-    if kind == "broadcast" and not included:
+    if kind == "broadcast" and not included and not policy.searches_posts:
         return "broadcast"
     if guards.is_creator(entity) and not included:
         return "creator"
@@ -171,15 +185,11 @@ class Target:
     entity: object
     chat_id: int
     title: str
-    kind: str  # dm, bot, group, megagroup, broadcast, comments
+    kind: str  # dm, bot, group, megagroup, broadcast, comments, posts (a channel, for my reactions only)
     message_ids: list[int] = field(default_factory=list)
     reaction_ids: list[int] = field(default_factory=list)
-    reaction_scan_to: int | None = None
-    # The cap ended the reaction scan at a message of this date, and messages after it were not checked.
+    # The cap ended the reaction search: messages before this date were not checked.
     reactions_capped_at: datetime | None = None
-    # A reaction in this chat could not be removed earlier in this deletion: the scan position stays
-    # where it was, so the next search finds that reaction again. Carried over when a stopped run goes on.
-    scan_held: bool = False
 
 
 @dataclass
@@ -193,9 +203,10 @@ class Plan:
     deferred_messages: int = 0  # over the per-run limit, left for the next runs
     deferred_reactions: int = 0
     # Where the reaction search looked, for the owner to know what it left out.
-    resumed_chats: int = 0  # chats read from their saved position, not the whole window
+    resumed_chats: int = 0  # chats an earlier search had read, in whole or in part
     quiet_discussions: int = 0  # discussions with none of my comments: reactions there are not searched
     refused_discussions: int = 0  # discussions whose history Telegram refused
+    refused_channels: int = 0  # channels whose posts Telegram refused
     ttl: timedelta = PLAN_TTL
     stats: ScanStats = field(default_factory=lambda: ScanStats())
 
@@ -257,117 +268,6 @@ async def collect_own_ids(
             await sleep(exc.seconds + 1)
 
 
-def _has_my_reaction(reactions) -> bool:
-    return bool(reactions and any(rc.chosen_order is not None for rc in (reactions.results or [])))
-
-
-class ScanPosition(NamedTuple):
-    """How far the reactions of a chat are checked: up to this message, as of the search on this date."""
-
-    msg_id: int
-    checked_on: datetime | None = None  # None: not known, then the date of the message itself stands for it
-
-
-@dataclass
-class ReactionScan:
-    """What the reaction scan of one chat found and how far it got."""
-
-    ids: list[int]  # messages with my reaction, oldest first
-    # Everything up to this message is checked. Before the saved position only when the scan did not reach
-    # it: then neither the position nor the date of the check moves (see advance).
-    checked_to: int | None
-    resumed: bool  # started from the saved position, not from the window
-    capped_at: datetime | None  # date of the last message read when the cap left older-than-cutoff ones unread
-
-
-async def _date_at(client, entity, position: int, *, sleep: Sleep, max_retries: int) -> datetime | None:
-    """The date of the message at this position, or of the nearest one before it when that one is gone."""
-
-    async def read() -> datetime | None:
-        async for msg in client.iter_messages(entity, limit=1, offset_id=position + 1):
-            return msg.date
-        return None
-
-    return await flood_retry(read, sleep=sleep, max_retries=max_retries)
-
-
-async def scan_reactions(
-    client,
-    entity,
-    *,
-    position: int | None,
-    checked_on: datetime | None,
-    recheck: timedelta,
-    window_start: datetime,
-    cutoff: datetime,
-    cap: int,
-    sleep: Sleep,
-    max_retries: int = 10,
-    on_read: Callable[[int], None] | None = None,
-) -> ReactionScan:
-    """Find messages older than cutoff that carry my reaction.
-
-    Streams the history in ascending order and keeps only ids; after FloodWait it resumes from the last id seen.
-    position is the last message an earlier scan checked, checked_on the date of that scan. Messages that were
-    at most `recheck` old then are read again. When the position itself was older, the scan starts right
-    after it: a later start would leave a gap nobody has read. Only messages after the position count towards
-    the cap, or a busy chat would spend it on the part read again and never move on.
-    """
-    start: dict = {"offset_date": window_start}
-    if position is not None:
-        start = {"min_id": position}
-        reached = await _date_at(client, entity, position, sleep=sleep, max_retries=max_retries)
-        if reached is not None:
-            since = (checked_on or reached) - recheck
-            if since <= reached:
-                start = {"offset_date": since}
-    mine: set[int] = set()
-    need_full: list[int] = []
-    last: int | None = None
-    last_date: datetime | None = None
-    capped_at: datetime | None = None
-    reached_position = True
-    read = new = 0
-    attempt = 0
-    while True:
-        try:
-            async for msg in client.iter_messages(entity, reverse=True, **(start if last is None else {"min_id": last})):
-                if msg.date >= cutoff:
-                    reached_position = position is None or msg.id > position
-                    break
-                if position is None or msg.id > position:
-                    if new >= cap:
-                        capped_at = last_date
-                        break
-                    new += 1
-                read += 1
-                last, last_date = msg.id, msg.date
-                if on_read is not None:
-                    on_read(read)
-                reactions = getattr(msg, "reactions", None)
-                if _has_my_reaction(reactions):
-                    mine.add(msg.id)
-                elif reactions is not None and getattr(reactions, "min", False) and reactions.results:
-                    need_full.append(msg.id)
-            break
-        except errors.FloodWaitError as exc:
-            attempt += 1
-            if attempt > max_retries:
-                raise
-            await sleep(exc.seconds + 1)
-    for n in range(0, len(need_full), 100):
-        chunk = need_full[n : n + 100]
-        result = await flood_retry(
-            lambda: client(functions.messages.GetMessagesReactionsRequest(peer=entity, id=chunk)), sleep=sleep
-        )
-        for upd in getattr(result, "updates", []) or []:
-            if isinstance(upd, types.UpdateMessageReactions) and _has_my_reaction(upd.reactions):
-                mine.add(upd.msg_id)
-    if position is not None and reached_position:
-        last = max(last or position, position)  # the message at the position may be gone, or nothing is new
-    return ReactionScan(sorted(mine), last, resumed=position is not None, capped_at=capped_at)
-
-
 async def build_plan(
     client,
     me_id: int,
@@ -375,22 +275,23 @@ async def build_plan(
     *,
     retention_days: int,
     now: datetime,
-    reaction_state: dict[str, ScanPosition],
+    reaction_state: dict[str, ChatReactions],
+    save_state: Callable[[], None] = lambda: None,
     sleep: Sleep = asyncio.sleep,
     progress: Callable[[ScanProgress], None] | None = None,
-    on_checked: Callable[[Target], None] | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> Plan:
     """progress gets a ScanProgress on every step of the search; the plan carries ScanStats.
 
-    on_checked gets every chat as soon as its reactions are checked: a search cut short later keeps it.
+    reaction_state follows the reaction search, and save_state runs whenever it has something new, also
+    inside a long chat: a search cut short keeps what it has read.
     """
     cutoff = now - timedelta(days=retention_days)
-    window_start = now - timedelta(days=policy.reactions_window_days)
+    window_start = now - timedelta(days=policy.reactions_window_days) if policy.reactions_window_days else None
     targets: dict[int, Target] = {}
     skipped: list[tuple[int, str, str]] = []
     stats = ScanStats()
-    resumed_chats = quiet_discussions = refused_discussions = 0
+    resumed_chats = quiet_discussions = refused_discussions = refused_channels = 0
     current = ScanProgress("dialogs")
 
     def tell(**changes) -> None:
@@ -431,6 +332,8 @@ async def build_plan(
         if reason is not None:
             skipped.append((chat_id, guards.display_title(entity), reason))
             continue
+        if kind == "broadcast" and chat_id not in policy.include:
+            kind = "posts"
         existing = targets.get(chat_id)
         if existing is not None:
             existing.kind = kind
@@ -441,56 +344,70 @@ async def build_plan(
     stats.seconds_dialogs = clock() - started
     stats.chats = len(targets)
     for index, target in enumerate(targets.values(), start=1):
-        tell(phase="messages", chat=index, chats=len(targets), title=target.title, read=0)
-        began = clock()
-        found_before = stats.own_found
-        target.message_ids = await collect_own_ids(
-            client, target.entity, cutoff, sleep=waited, by_out=target.kind == "broadcast",
-            on_read=lambda n: tell(read=n, found=found_before + n),
-        )
-        stats.own_found += len(target.message_ids)
-        stats.seconds_messages += clock() - began
-        # Not "broadcast": reactions on channel posts are not searched.
-        if policy.searches_reactions and target.kind in ("group", "megagroup", "dm", "bot", "monoforum", "comments"):
-            saved = reaction_state.get(str(target.chat_id))
-            # Reading every discussion would add close to an hour with dozens of channels.
-            if target.kind == "comments" and not target.message_ids and saved is None:
-                quiet_discussions += 1
-                continue
-            tell(phase="reactions", read=0, found=stats.own_found)
+        posts = target.kind == "posts"
+        tell(phase="reactions" if posts else "messages", chat=index, chats=len(targets), title=target.title, read=0)
+        if not posts:  # my own posts in a channel are not even looked for
             began = clock()
-            read_before = stats.history_read
+            found_before = stats.own_found
+            target.message_ids = await collect_own_ids(
+                client, target.entity, cutoff, sleep=waited, by_out=target.kind == "broadcast",
+                on_read=lambda n: tell(read=n, found=found_before + n),
+            )
+            stats.own_found += len(target.message_ids)
+            stats.seconds_messages += clock() - began
+        key = str(target.chat_id)
+        if not policy.searches_reactions:
+            # The comments may go in this run, and only a chat already known brings a later search back here.
+            if target.kind == "comments" and target.message_ids:
+                reaction_state.setdefault(key, ChatReactions())
+            continue
+        if target.kind == "broadcast":
+            continue
+        # Reading every discussion would add close to an hour with dozens of channels.
+        if target.kind == "comments" and not target.message_ids and key not in reaction_state:
+            quiet_discussions += 1
+            continue
+        known = reaction_state.get(key) or ChatReactions()
+        tell(phase="reactions", read=0, found=stats.own_found)
+        began = clock()
+        read_before = stats.history_read
 
-            def on_scanned(n: int) -> None:
-                stats.history_read = read_before + n
-                tell(read=n)
+        def on_scanned(n: int) -> None:
+            stats.history_read = read_before + n
+            tell(read=n)
 
-            try:
-                scan = await scan_reactions(
-                    client,
-                    target.entity,
-                    position=saved.msg_id if saved else None,
-                    checked_on=saved.checked_on if saved else None,
-                    recheck=timedelta(days=policy.reactions_recheck_days),
-                    window_start=window_start,
-                    cutoff=cutoff,
-                    cap=policy.reactions_scan_cap,
-                    sleep=waited,
-                    on_read=on_scanned,
-                )
-            except (errors.FloodWaitError, *SESSION_LOST_ERRORS):
-                raise
-            except errors.RPCError:
-                if target.kind != "comments":
-                    raise
+        def keep() -> None:
+            reaction_state[key] = known
+            save_state()
+
+        try:
+            scan = await scan_reactions(
+                client,
+                target.entity,
+                known,
+                now=now,
+                cutoff=cutoff,
+                window_start=window_start,
+                recheck=timedelta(days=policy.reactions_recheck_days),
+                cap=policy.scan_cap,
+                save_every=policy.reactions_save_every,
+                save=keep,
+                sleep=waited,
+                on_read=on_scanned,
+            )
+        except (errors.FloodWaitError, *SESSION_LOST_ERRORS):
+            raise
+        except errors.RPCError:
+            if target.kind == "comments":
                 refused_discussions += 1  # its comments stay in the plan
+            elif target.kind == "posts":
+                refused_channels += 1
             else:
-                target.reaction_ids, target.reaction_scan_to = scan.ids, scan.checked_to
-                target.reactions_capped_at = scan.capped_at
-                resumed_chats += scan.resumed
-                if on_checked is not None:
-                    on_checked(target)
-            stats.seconds_reactions += clock() - began
+                raise
+        else:
+            target.reaction_ids, target.reactions_capped_at = scan.ids, scan.capped_at
+            resumed_chats += scan.resumed
+        stats.seconds_reactions += clock() - began
 
     # No per-run limit here: the owner picks chats first, and the limit applies to the picked ones (narrowed).
     return Plan(
@@ -498,11 +415,12 @@ async def build_plan(
         created_at=now,
         retention_days=retention_days,
         cutoff=cutoff,
-        targets=[t for t in targets.values() if t.message_ids or t.reaction_ids or t.reaction_scan_to],
+        targets=[t for t in targets.values() if t.message_ids or t.reaction_ids or t.reactions_capped_at],
         skipped=skipped,
         resumed_chats=resumed_chats,
         quiet_discussions=quiet_discussions,
         refused_discussions=refused_discussions,
+        refused_channels=refused_channels,
         stats=stats,
     )
 
@@ -616,36 +534,6 @@ async def find_left_groups(
     return scan
 
 
-def advance(reaction_state: dict[str, ScanPosition], chat_id: int, position: int, checked_on: datetime) -> None:
-    """Save a scan position and the date of the search that confirmed it.
-
-    The position never moves back: the messages up to it have been checked already. The date never moves
-    without it: one before the saved position means that the part read again was not finished (the cutoff came
-    first) or still holds a reaction, and a later date would leave that part out of the next search.
-    """
-    saved = reaction_state.get(str(chat_id))
-    if saved is None or position >= saved.msg_id:
-        reaction_state[str(chat_id)] = ScanPosition(position, checked_on)
-
-
-def keep_empty_scan(target: Target, reaction_state: dict[str, ScanPosition], checked_on: datetime) -> None:
-    """A chat whose reaction scan found nothing keeps its position, ticked or not: the next search starts there.
-
-    A chat where reactions were found keeps its old position until they are removed. A discussion without
-    one gets a position just before the first reaction found: my comments there go first, and when the run
-    ends before the reactions do, only a saved position brings the next search back to this discussion.
-    """
-    if target.reaction_scan_to and not target.reaction_ids:
-        advance(reaction_state, target.chat_id, target.reaction_scan_to, checked_on)
-    elif target.reaction_ids and target.kind == "comments":
-        reaction_state.setdefault(str(target.chat_id), ScanPosition(target.reaction_ids[0] - 1, checked_on))
-
-
-def keep_empty_scans(plan: Plan, reaction_state: dict[str, ScanPosition]) -> None:
-    for t in plan.targets:
-        keep_empty_scan(t, reaction_state, plan.created_at)
-
-
 def narrowed(plan: Plan, targets: list[Target], policy: Policy) -> Plan:
     """The plan for these targets only, trimmed to the per-run limits.
 
@@ -659,10 +547,8 @@ def narrowed(plan: Plan, targets: list[Target], policy: Policy) -> Plan:
 def cap_targets(targets: list[Target], max_messages: int, max_reactions: int) -> tuple[int, int]:
     """Trim the plan to the per-run limits, oldest first in each chat. Returns what was left for later runs.
 
-    Messages are collected again on every run, so trimming them is enough. Reactions are found by a scan
-    that remembers its position: when some are left out, the position is set to just before the first
-    one left out, so the next run finds them again. One left out before the saved position is in the part
-    every scan reads again, so the saved position stays (advance) and the next run still finds it.
+    Nothing left out is lost: messages are collected again on every run, and reactions stay among the found
+    ones (ChatReactions.found) until they are removed.
     """
     room, deferred_m = max_messages, 0
     for t in targets:
@@ -673,10 +559,8 @@ def cap_targets(targets: list[Target], max_messages: int, max_reactions: int) ->
     room, deferred_r = max_reactions, 0
     for t in targets:
         if len(t.reaction_ids) > room:
-            first_left_out = t.reaction_ids[room]
             deferred_r += len(t.reaction_ids) - room
             t.reaction_ids = t.reaction_ids[:room]
-            t.reaction_scan_to = first_left_out - 1
         room -= len(t.reaction_ids)
     return deferred_m, deferred_r
 
@@ -869,7 +753,7 @@ async def apply_plan(
     *,
     me_id: int,
     journal: Journal,
-    reaction_state: dict[str, ScanPosition],
+    reaction_state: dict[str, ChatReactions],
     sleep: Sleep = asyncio.sleep,
     pause: float = 1.0,
     should_stop: ShouldStop = _never,
@@ -879,7 +763,8 @@ async def apply_plan(
     """One batch. Session loss propagates; a stop request ends the run between requests and keeps the report.
 
     progress(target, n) follows every handled chunk of messages and every reaction. The report has one
-    row per target in plan order, up to the target where a stop came.
+    row per target in plan order, up to the target where a stop came. A removed reaction leaves the found
+    ones in reaction_state; one that Telegram refused to remove stays there, and the next search offers it.
     """
     report = ApplyReport(plan.plan_id)
     wait = wait or sleep
@@ -914,6 +799,7 @@ async def apply_plan(
             if rep.stopped:
                 report.stopped = True
                 break
+        known = reaction_state.get(str(target.chat_id))
         for msg_id in target.reaction_ids:
             if should_stop():
                 report.stopped = True
@@ -930,15 +816,14 @@ async def apply_plan(
                 )
             else:
                 result.unreacted += 1
+                if known is not None:
+                    known.found.discard(msg_id)
                 journal.write(chat_id=target.chat_id, msg_id=msg_id, action="unreact", result="done", run_id=plan.plan_id)
             if progress is not None:
                 progress(target, 1)
             await sleep(pause)
         if report.stopped:
             break
-        # Move the scan position only when every reaction was removed, otherwise they would be lost for good.
-        if target.reaction_scan_to and result.unreact_failed == 0 and not target.scan_held:
-            advance(reaction_state, target.chat_id, target.reaction_scan_to, plan.created_at)
     return report
 
 
@@ -992,7 +877,7 @@ async def apply_in_batches(
     *,
     me_id: int,
     journal: Journal,
-    reaction_state: dict[str, ScanPosition],
+    reaction_state: dict[str, ChatReactions],
     save_state: Callable[[], None] = lambda: None,
     sleep: Sleep = asyncio.sleep,
     pause: float | None = None,
@@ -1001,13 +886,7 @@ async def apply_in_batches(
 ) -> BatchOutcome:
     """Everything confirmed in one go: the per-run limits only cut it into batches, which follow each other.
 
-    apply_plan moves a chat's reaction scan position when its batch removed every reaction. A later
-    batch of the same chat would then move it past a reaction that failed earlier, so a chat with a
-    failure is held (Target.scan_held) for the rest of this run and for a run that goes on with
-    `remaining`: its position stays where it was, and the next search finds that reaction again.
-    A position moved by an earlier batch is safe: reaction ids are sorted, and a cut batch moves it only
-    to just before the first reaction left out (cap_targets).
-    save_state runs after every batch, also when one fails, so the positions on disk follow the deletions.
+    save_state runs after every batch, also when one fails, so the found reactions on disk follow the removals.
     """
     pause = policy.pause_s if pause is None else pause
     remaining = [
@@ -1015,7 +894,6 @@ async def apply_in_batches(
         for t in chosen
     ]
     current = ApplyProgress(0, work(remaining))
-    failed: set[str] = set()
     reports: list[ApplyReport] = []
 
     def tell(**changes) -> None:
@@ -1038,15 +916,12 @@ async def apply_in_batches(
     tell()
     while remaining:
         batch = narrowed(plan, remaining, policy)
-        report = None
         try:
             report = await apply_plan(
                 client, batch, me_id=me_id, journal=journal, reaction_state=reaction_state, sleep=sleep,
                 pause=pause, should_stop=should_stop, progress=on_handled, wait=waited,
             )
         finally:
-            if report is not None:
-                failed.update(str(c.chat_id) for c in report.chats if c.unreact_failed)
             save_state()
         reports.append(report)
         handled_now = 0
@@ -1059,9 +934,6 @@ async def apply_in_batches(
             rest.message_ids = rest.message_ids[messages:]
             rest.reaction_ids = rest.reaction_ids[reactions:]
             handled_now += messages + reactions
-        for rest in remaining:
-            if str(rest.chat_id) in failed:
-                rest.scan_held = True
         remaining = [t for t in remaining if t.message_ids or t.reaction_ids]
         if report.stopped or handled_now == 0:  # a zero limit would otherwise loop for ever
             break

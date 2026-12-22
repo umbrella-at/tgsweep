@@ -16,9 +16,9 @@ from tgsweep.cleanup import (
     ScanStats,
     apply_in_batches,
     build_plan,
-    keep_empty_scans,
 )
 from tgsweep.journal import Journal
+from tgsweep.reactions import ChatReactions
 
 pytestmark = pytest.mark.anyio
 
@@ -143,22 +143,22 @@ async def test_stop_inside_a_big_chat_keeps_exactly_its_tail(sleeper):
     assert [t.message_ids for t in outcome.remaining] == [ids_a[100:]]
 
 
-async def test_reaction_stop_keeps_the_rest_and_the_scan_position(sleeper):
+async def test_reaction_stop_keeps_the_rest_among_the_found_ones(sleeper):
     client = CountingReactions()
     group = client.add_channel(100, "G")
     reacted = [client.add_message(group, OTHER, "x", date=OLD, my_reaction=True).id for _ in range(5)]
-    state: dict[str, int] = {}
+    state: dict[str, ChatReactions] = {}
     policy = Policy()
     plan = await plan_for(client, policy, state)
-    scan_to = plan.targets[0].reaction_scan_to
+    assert state[str(FIRST)].found == set(reacted)
     outcome = await run(client, plan, plan.targets, policy, sleeper, state, should_stop=lambda: client.reactions_sent >= 2)
     assert outcome.report.reactions == 2
     assert [t.reaction_ids for t in outcome.remaining] == [reacted[2:]]
-    assert state == {}  # not moved: three of my reactions are still before the scan position
+    assert state[str(FIRST)].found == set(reacted[2:])
 
     rest = await run(client, plan, outcome.remaining, policy, sleeper, state)
     assert rest.report.reactions == 3
-    assert state == {str(FIRST): (scan_to, NOW)}
+    assert state == {str(FIRST): ChatReactions(read=[(reacted[0], reacted[-1])], checked_on=NOW)}
 
 
 async def test_waits_show_in_progress_and_pauses_do_not(sleeper):
@@ -195,7 +195,7 @@ async def test_duplicate_ids_are_sent_once(sleeper):
     assert outcome.report.missing == 0 and (seen[-1].done, seen[-1].total) == (3, 3)
 
 
-# --- search: progress, stats and remembered positions --------------------------
+# --- search: progress, stats and what is remembered ------------------------------
 
 
 async def test_search_reports_each_step():
@@ -242,22 +242,24 @@ def test_stats_log_line():
     )
 
 
-async def test_quiet_chats_keep_their_scan_position_and_the_next_search_skips_read_history():
+async def test_every_chat_is_remembered_and_the_next_search_skips_read_history():
     client = FakeClient()
     liked = client.add_channel(100, "Liked")
     quiet = client.add_channel(101, "Quiet")
-    reacted = client.add_message(liked, OTHER, "x", date=OLD, my_reaction=True).id
-    for _ in range(4):
-        client.add_message(quiet, OTHER, "y", date=OLD)
-    state: dict[str, int] = {}
+    reacted = client.add_message(liked, OTHER, "x", date=NOW - timedelta(days=30), my_reaction=True).id
+    for days in (40, 30, 5, 4):
+        client.add_message(quiet, OTHER, "y", date=NOW - timedelta(days=days))
+    state: dict[str, ChatReactions] = {}
     first = await plan_for(client, Policy(), state)
-    keep_empty_scans(first, state)
-    quiet_target = next(t for t in first.targets if t.title == "Quiet")
-    assert state == {str(SECOND): (quiet_target.reaction_scan_to, NOW)}  # the chat with my reaction is not moved
+    assert first.stats.history_read == 5
+    assert state == {
+        str(FIRST): ChatReactions(read=[(1, 1)], checked_on=NOW, found={reacted}),
+        str(SECOND): ChatReactions(read=[(1, 4)], checked_on=NOW),
+    }
 
     again = await plan_for(client, Policy(), state)
-    assert next(t for t in again.targets if t.title == "Liked").reaction_ids == [reacted]
-    assert again.stats.history_read == 5  # the chat with a reaction, and 4 messages within the 14 days read again
+    assert [(t.title, t.reaction_ids) for t in again.targets] == [("Liked", [reacted])]
+    assert again.stats.history_read == 2  # only the two messages within the 14 days
 
 
 # --- a failed reaction survives a stop and going on -----------------------------
@@ -268,16 +270,15 @@ async def test_failed_reaction_is_found_again_after_stop_and_going_on(sleeper):
     group = client.add_channel(100, "G")
     reacted = [client.add_message(group, OTHER, "x", date=OLD, my_reaction=True).id for _ in range(5)]
     client.fail_once = {reacted[0]}
-    state: dict[str, int] = {}
+    state: dict[str, ChatReactions] = {}
     policy = Policy()
     plan = await plan_for(client, policy, state)
     outcome = await run(client, plan, plan.targets, policy, sleeper, state, should_stop=lambda: client.reactions_sent >= 2)
     assert [t.reaction_ids for t in outcome.remaining] == [reacted[2:]]
-    assert [t.scan_held for t in outcome.remaining] == [True]
 
     rest = await run(client, plan, outcome.remaining, policy, sleeper, state)
     assert rest.report.reactions == 3
-    assert state == {}  # not moved past the reaction that failed
+    assert state[str(FIRST)].found == {reacted[0]}  # the one that failed
     again = await plan_for(client, Policy(), state)
     assert again.targets[0].reaction_ids == [reacted[0]]
 
@@ -288,32 +289,33 @@ async def test_failed_reaction_is_found_again_when_only_messages_were_left(sleep
     mine = [client.add_message(group, ME, "m", date=OLD).id for _ in range(6)]
     liked = client.add_message(group, OTHER, "x", date=OLD, my_reaction=True).id
     client.fail_once = {liked}
-    state: dict[str, int] = {}
+    state: dict[str, ChatReactions] = {}
     policy = Policy(max_messages_per_run=4)
     plan = await plan_for(client, policy, state)
     # The first batch takes 4 messages and the reaction, which fails; the stop comes before the second.
     outcome = await run(client, plan, plan.targets, policy, sleeper, state, should_stop=lambda: client.reactions_sent >= 1)
-    assert [(t.message_ids, t.reaction_ids, t.scan_held) for t in outcome.remaining] == [(mine[4:], [], True)]
+    assert [(t.message_ids, t.reaction_ids) for t in outcome.remaining] == [(mine[4:], [])]
 
     await run(client, plan, outcome.remaining, policy, sleeper, state)
     assert client.ids_in(group) == [liked]
-    assert state == {}
+    assert state[str(FIRST)].found == {liked}
     again = await plan_for(client, Policy(), state)
     assert again.targets[0].reaction_ids == [liked]
 
 
-async def test_a_later_batch_of_a_held_chat_does_not_move_its_scan(sleeper):
-    """Inside one run: once a reaction failed, later batches of that chat leave the position alone."""
+async def test_a_later_batch_does_not_forget_a_reaction_that_failed(sleeper):
+    """Inside one run: what is saved after every batch still has the reaction that failed in the first one."""
     client = CountingReactions()
     group = client.add_channel(100, "G")
     reacted = [client.add_message(group, OTHER, "x", date=OLD, my_reaction=True).id for _ in range(4)]
     client.fail_once = {reacted[0]}
-    state: dict[str, int] = {}
-    seen: list[dict[str, int]] = []
+    state: dict[str, ChatReactions] = {}
+    seen: list[set[int]] = []
     policy = Policy(max_reactions_per_run=2)
     plan = await plan_for(client, policy, state)
-    await run(client, plan, plan.targets, policy, sleeper, state, save_state=lambda: seen.append(dict(state)))
-    assert seen == [{}, {}]
+    await run(client, plan, plan.targets, policy, sleeper, state,
+              save_state=lambda: seen.append(set(state[str(FIRST)].found)))
+    assert seen == [{reacted[0], *reacted[2:]}, {reacted[0]}]
     assert (await plan_for(client, Policy(), state)).targets[0].reaction_ids == [reacted[0]]
 
 

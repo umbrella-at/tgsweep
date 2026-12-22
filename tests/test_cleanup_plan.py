@@ -9,6 +9,7 @@ import pytest
 from fake import ME, NOW, FakeClient
 from tgsweep.cleanup import Plan, Policy, apply_plan, build_plan, narrowed, skip_reason
 from tgsweep.journal import Journal
+from tgsweep.reactions import ChatReactions
 
 pytestmark = pytest.mark.anyio
 
@@ -31,7 +32,8 @@ def world():
 
 
 async def plan_for(client, policy, retention=2, state=None):
-    return await build_plan(client, ME, policy, retention_days=retention, now=NOW, reaction_state=state or {})
+    return await build_plan(client, ME, policy, retention_days=retention, now=NOW,
+                            reaction_state={} if state is None else state)
 
 
 async def test_skip_rules_default_policy():
@@ -155,9 +157,10 @@ async def test_live_scenario_offline(sleeper):
     for _ in range(3):
         client.add_message(discussion, ME, "comment", date=OLD)
 
-    state: dict[str, int] = {}
+    state: dict[str, ChatReactions] = {}
     plan = await plan_for(client, Policy(), state=state)
     assert (plan.messages, plan.comments, plan.reactions) == (20, 3, 5)
+    assert state[str(-1000000000100)].found == set(reacted)
 
     report = await apply_plan(client, plan, me_id=ME, journal=Journal(None), reaction_state=state, sleep=sleeper)
     assert (report.messages, report.comments, report.reactions) == (20, 3, 5)
@@ -168,24 +171,28 @@ async def test_live_scenario_offline(sleeper):
         assert rc.chosen_order is None
     search_mine = [m async for m in client.iter_messages(group, from_user="me")]
     assert search_mine == []
-    assert state[str(-1000000000100)] == (40, NOW)
+    assert state[str(-1000000000100)] == ChatReactions(read=[(1, 40)], checked_on=NOW)
 
 
 async def test_reaction_scan_is_incremental(sleeper):
     client = FakeClient()
     group = client.add_channel(100, "G")
+    for _ in range(50):
+        client.add_message(group, SECOND, "older", date=NOW - timedelta(days=30))
     first = client.add_message(group, SECOND, "x", date=OLD, my_reaction=True)
-    state: dict[str, int] = {}
+    state: dict[str, ChatReactions] = {}
     plan = await plan_for(client, Policy(), state=state)
     await apply_plan(client, plan, me_id=ME, journal=Journal(None), reaction_state=state, sleep=sleeper)
-    assert state[str(-1000000000100)] == (first.id, NOW)
+    assert plan.stats.history_read == 51
+    assert state[str(-1000000000100)] == ChatReactions(read=[(1, first.id)], checked_on=NOW)
 
     later = client.add_message(group, SECOND, "y", date=OLD + timedelta(hours=1), my_reaction=True)
     client.calls.clear()
     plan2 = await plan_for(client, Policy(), state=state)
     assert plan2.targets[0].reaction_ids == [later.id]
-    scans = [c for name, c in client.calls if name == "iter_messages" and c["reverse"]]
-    assert [c["offset_date"] for c in scans] == [NOW - timedelta(days=14)]  # not the whole window again
+    assert plan2.stats.history_read == 2  # the new message and the one still fresh at the last check
+    walks = [c["offset_id"] for name, c in client.calls if name == "iter_messages" and c["from_user"] is None]
+    assert walks == [0, 1]  # from the newest message, then one jump over all the older ones
 
 
 async def test_floodwait_during_plan(sleeper):
@@ -281,18 +288,18 @@ async def test_message_limit_keeps_the_oldest_and_defers_the_rest():
     assert by_id[-1000000000101] == second_ids[:3]
 
 
-async def test_reaction_limit_rewinds_the_scan_so_the_rest_comes_next_run(sleeper):
+async def test_reactions_over_the_limit_stay_among_the_found_ones_for_the_next_run(sleeper):
     client = FakeClient()
     group = client.add_channel(100, "G")
     reacted = [client.add_message(group, SECOND, "x", date=OLD, my_reaction=True).id for _ in range(5)]
-    state: dict[str, int] = {}
+    state: dict[str, ChatReactions] = {}
     policy = Policy(max_reactions_per_run=2)
 
     plan = narrowed(p := await plan_for(client, policy, state=state), p.targets, policy)
     assert plan.targets[0].reaction_ids == reacted[:2]
     assert plan.deferred_reactions == 3
     await apply_plan(client, plan, me_id=ME, journal=Journal(None), reaction_state=state, sleep=sleeper)
-    assert state == {"-1000000000100": (reacted[2] - 1, NOW)}
+    assert state["-1000000000100"].found == set(reacted[2:])
 
     second = narrowed(p := await plan_for(client, policy, state=state), p.targets, policy)
     assert second.targets[0].reaction_ids == reacted[2:4]
@@ -307,10 +314,10 @@ async def test_zero_reaction_batch_means_reactions_are_not_searched(sleeper):
     client = FakeClient()
     group = client.add_channel(100, "G")
     client.add_message(group, SECOND, "x", date=OLD, my_reaction=True)
-    state: dict[str, int] = {}
+    state: dict[str, ChatReactions] = {}
     plan = await plan_for(client, Policy(max_reactions_per_run=0), state=state)
     assert plan.reactions == 0 and plan.targets == []
-    assert not any(c[0] == "iter_messages" and c[1]["reverse"] for c in client.calls)  # no reaction scan
+    assert [c["from_user"] for name, c in client.calls if name == "iter_messages"] == ["me"]  # no reaction scan
     assert state == {}
 
 

@@ -1,16 +1,14 @@
-"""0.4.2: what a search leaves behind, and what the next one reads again."""
+"""What a search leaves behind, and what the next one reads again."""
 
 from __future__ import annotations
 
-import json
 from datetime import timedelta
 
 import pytest
-from telethon import utils
 
 from fake import ME, NOW, FakeClient
 from test_laptop import ScriptedUI, no_sleep
-from test_reaction_limits import add, discussion, mine_on, react
+from test_reaction_limits import add, discussion, mine_on, react, search
 from tgsweep.app import sweep
 from tgsweep.cleanup import Policy
 from tgsweep.home import Home
@@ -26,12 +24,12 @@ def laptop(tmp_path):
 
 
 def reads(client) -> list[tuple[int, int]]:
-    """Every message the client gives out oldest first, as (chat id, message id). That is the reaction scan."""
+    """Every message the reaction search is given, as (chat id, message id): it asks for no sender."""
     plain, seen = client.iter_messages, []
 
     async def counted(entity, limit=None, **kw):
         async for msg in plain(entity, limit, **kw):
-            if kw.get("reverse"):
+            if kw.get("from_user") is None:
                 seen.append((entity.id, msg.id))
             yield msg
 
@@ -57,20 +55,18 @@ async def test_a_chat_that_lags_behind_is_not_read_again(laptop):
     await run(client, laptop, reactions_scan_cap=100)
     seen = reads(client)
     await run(client, laptop, day=1, reactions_scan_cap=100)
-    # The last check stopped 70 days back: nothing it read was fresh, so only new messages are read.
-    # One message over the cap may be given out before the scan stops.
-    assert [i for _, i in seen][:100] == ids[100:200]
-    assert len(seen) <= 101
+    # Nothing the last check read was fresh, so only messages before that part are read. One message shows
+    # where the part begins, and one over the cap may be given out before the search stops.
+    assert [i for _, i in seen][1:101] == ids[300:400][::-1]
+    assert len(seen) <= 102
 
 
-async def test_the_days_are_counted_from_the_last_check_not_from_the_last_message(laptop):
-    client = FakeClient()
-    chat = client.add_channel(100, "Slow")
-    ids = add(client, chat, 20, 13, 10)
-    await run(client, laptop)
-    seen = reads(client)
-    await run(client, laptop, day=1)
-    assert [i for _, i in seen] == ids[1:]  # 20 days old at the last check: not read; 13 and 10: read again
+async def test_the_days_are_counted_from_the_last_check_not_from_the_last_message():
+    client, state = FakeClient(), {}
+    add(client, client.add_channel(100, "Slow"), 20, 13, 10)
+    await search(client, state)
+    # 20 days old at the last check: not read; 13 and 10: read again
+    assert (await search(client, state, now=NOW + timedelta(days=1))).stats.history_read == 2
 
 
 async def test_a_late_reaction_is_found_after_a_long_break(laptop):
@@ -84,7 +80,7 @@ async def test_a_late_reaction_is_found_after_a_long_break(laptop):
     assert not mine_on(client, chat, ids[1])
 
 
-async def test_a_search_that_did_not_reach_the_position_does_not_move_the_date_of_the_check(laptop):
+async def test_a_search_of_older_messages_leaves_the_fresh_ones_for_the_next_check(laptop):
     client = FakeClient()
     chat = client.add_channel(100, "G")
     ids = add(client, chat, 12, 5, 1)
@@ -113,13 +109,13 @@ async def test_a_reaction_left_in_place_is_offered_again(laptop):
 async def test_a_search_cut_short_keeps_the_chats_it_finished(laptop, error):
     client = FakeClient()
     chats = [client.add_channel(100 + n, f"G{n}") for n in range(4)]
-    ids = [add(client, chat, 60, 5) for chat in chats]
+    ids = [add(client, chat, *range(60, 50, -1), 5) for chat in chats]
     react(client, chats[1], ids[1][0])
     plain = client.iter_messages
 
     async def cut(entity, limit=None, **kw):
         async for msg in plain(entity, limit, **kw):
-            if kw.get("reverse") and entity is chats[3]:
+            if kw.get("from_user") is None and entity is chats[3]:
                 raise error
             yield msg
 
@@ -130,7 +126,8 @@ async def test_a_search_cut_short_keeps_the_chats_it_finished(laptop, error):
     seen = reads(client)
     ui = await run(client, laptop, day=1)
     again = {n: [i for c, i in seen if c == chat.id] for n, chat in enumerate(chats)}
-    assert again == {0: ids[0][1:], 1: ids[1], 2: ids[2][1:], 3: ids[3]}
+    # In a finished chat: the fresh message, and the first of the old ones, which are then jumped over.
+    assert again == {n: ids[n][:-3:-1] for n in range(3)} | {3: ids[3][::-1]}
     assert ui.rows == ["G1: 1 реакция"]  # found by the cut search, offered by the next one
 
 
@@ -143,7 +140,7 @@ async def test_a_cut_search_brings_the_next_one_back_to_a_reaction_in_a_discussi
 
     async def cut(entity, limit=None, **kw):
         async for msg in plain(entity, limit, **kw):
-            if kw.get("reverse") and entity is last:
+            if kw.get("from_user") is None and entity is last:
                 raise KeyboardInterrupt
             yield msg
 
@@ -156,19 +153,3 @@ async def test_a_cut_search_brings_the_next_one_back_to_a_reaction_in_a_discussi
         client.chat_of(group).messages.pop(i)
     await run(client, laptop, day=1)
     assert not mine_on(client, group, liked)
-
-
-# --- the file of 0.4.1 ---------------------------------------------------------------
-
-
-async def test_positions_of_0_4_1_are_used(laptop):
-    client = FakeClient()
-    chat = client.add_channel(100, "G")
-    ids = add(client, chat, 60, 30, 20, 1)
-    laptop.state_file.write_text(json.dumps({"version": 2, "reaction_scan": {str(utils.get_peer_id(chat)): ids[2]}}))
-    seen = reads(client)
-    await run(client, laptop)
-    assert [i for _, i in seen] == ids[1:]  # as 0.4.1 did: 14 days before the message at the position
-    seen.clear()
-    await run(client, laptop, day=1)
-    assert [i for _, i in seen] == ids[3:]

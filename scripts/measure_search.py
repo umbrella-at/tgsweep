@@ -1,11 +1,13 @@
 """Where the time of a search goes, on a real account: `uv run python scripts/measure_search.py`.
 
-The usual sign-in, then one search. Nothing is deleted and no scan position is saved, so the run changes
-neither the account nor the next search. Prints numbers only: no titles, names or texts.
+The usual sign-in, then one search of 90 days without channel posts, the default of the program. Nothing is
+deleted and nothing is saved, so the run changes neither the account nor the next search. Prints numbers
+only: no titles, names or texts.
 """
 
 from __future__ import annotations
 
+import copy
 import logging
 import re
 import time
@@ -30,10 +32,10 @@ class SilentWaits(logging.Handler):
 
 
 class Counting:
-    """The client as it is, plus a count of messages read oldest first at or before the saved position."""
+    """The client as it is, plus a count of the messages the reaction search was given: read before or new."""
 
-    def __init__(self, client, position):
-        self._client, self._position, self.again, self.new = client, position or 0, 0, 0
+    def __init__(self, client, known):
+        self._client, self._read, self.again, self.new = client, copy.deepcopy(known), 0, 0
 
     def __getattr__(self, name):
         return getattr(self._client, name)
@@ -43,11 +45,10 @@ class Counting:
 
     async def iter_messages(self, *args, **kwargs):
         async for msg in self._client.iter_messages(*args, **kwargs):
-            if kwargs.get("reverse"):
-                if msg.id <= self._position:
-                    self.again += 1
-                else:
-                    self.new += 1
+            if self._read.start_of_read(msg.id) is None:
+                self.new += 1
+            else:
+                self.again += 1
             yield msg
 
 
@@ -66,18 +67,18 @@ async def measure(client, ui, home, *, stopper=None) -> int:
         links[(bool(getattr(entity, "has_link", False)), answer)].append(time.monotonic() - began)
         return full, linked
 
-    async def timed_scan(client, entity, *, position, **kw):
-        began, counting = time.monotonic(), Counting(client, position)
-        scan = await real_scan(counting, entity, position=position, **kw)
+    async def timed_scan(client, entity, known, **kw):
+        began, counting = time.monotonic(), Counting(client, known)
+        scan = await real_scan(counting, entity, known, **kw)
         capped = scan.capped_at is not None
-        chats.append((time.monotonic() - began, counting.again, counting.new, position is not None, capped))
+        chats.append((time.monotonic() - began, counting.again, counting.new, scan.resumed, capped))
         return scan
 
     cleanup.linked_chat, cleanup.scan_reactions = timed_link, timed_scan
     try:
         plan = await cleanup.build_plan(
             client, (await client.get_me()).id, Policy(), retention_days=0, now=datetime.now(timezone.utc),
-            reaction_state=dict(home.load_state()), progress=lambda p: ui.progress(app.scan_line(p)),
+            reaction_state=home.load_state(), progress=lambda p: ui.progress(app.scan_line(p)),
         )
     finally:
         ui.progress(None)
@@ -90,7 +91,7 @@ async def measure(client, ui, home, *, stopper=None) -> int:
     lines += [f"  {name} {waits.count[name]} {waits.seconds[name]}" for name in waits.count] or ["  none"]
     again, new = sum(c[1] for c in chats), sum(c[2] for c in chats)
     lines += ["", f"reaction scan: {len(chats)} chats, read again {again}, new {new}"]
-    lines += ["  seconds, read again, new, had a position, stopped at the cap"]
+    lines += ["  seconds, read again, new, read before, stopped at the cap"]
     lines += ["  {:7.0f} {:7} {:7} {!s:5} {!s:5}".format(*c) for c in sorted(chats, reverse=True)[:25]]
     ui.say("\n".join(lines))
     return 0

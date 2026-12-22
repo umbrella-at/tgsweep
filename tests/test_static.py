@@ -358,6 +358,13 @@ def test_site_mockups_match_program(lang):
     assert missing == []
     stale = [line for line in lines if text.count(line[:20]) != text.count(line)]
     assert stale == []
+    # The two questions about reactions: open once, with every depth offered after "older than 7 days", and answered.
+    depth, posts, hint = i18n.t("which_depth"), i18n.t("ask_posts"), ui.choose_hint()
+    offered = "\n".join(f" {'»' if days == 90 else ' '} {label}" for label, days in app.depth_choices(7))
+    assert text.count(f"? {depth} {hint}\n{offered}\n") == 1
+    answered = f"? {depth} {i18n.t('depth_90')}\n? {posts} {i18n.t('answer_no')}\n{i18n.t('searching')}\n"
+    assert text.count(answered) == 2
+    assert (text.count(depth[:20]), text.count(posts[:20])) == (3, 2)
     # The answer to the last question, in the page's language as the program gives it.
     assert f"? {i18n.t('ask_sign_out')} {i18n.t('answer_yes')}\n" in text
 

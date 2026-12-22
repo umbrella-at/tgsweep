@@ -85,7 +85,9 @@ class ScriptedUI:
         self.secret_prompts.append(prompt)
         return self.secrets.pop(0)
 
-    async def choose(self, question, choices):
+    async def choose(self, question, choices, default=None):
+        if default is not None:  # the questions about reactions: Enter alone
+            return default
         assert [v for _, v in choices] == [0, 1, 2, 7, 30]
         return self.retention
 
@@ -276,7 +278,7 @@ async def test_zero_reaction_batch_leaves_reactions_out_of_the_count(laptop, mon
     assert len(runs) == 1
 
 
-async def test_reactions_are_removed_and_scan_position_saved(laptop):
+async def test_reactions_are_removed_and_what_was_read_is_saved(laptop):
     client = FakeClient()
     chat = client.add_channel(100, "Chat")
     liked = client.add_message(chat, 4000, "liked", date=FRESH, my_reaction=True)
@@ -284,7 +286,9 @@ async def test_reactions_are_removed_and_scan_position_saved(laptop):
     await run_sweep(client, ui, laptop)
     assert "снято реакций: 1" in ui.text
     state = json.loads(laptop.state_file.read_text())
-    assert state["reaction_scan"][str(-1000000000100)] >= liked.id
+    assert state == {"version": 4, "reactions": {
+        "-1000000000100": {"read": [[liked.id, liked.id]], "checked": NOW.isoformat(), "found": []},
+    }}
     assert_mode(laptop.state_file, 0o600)
 
 
@@ -670,16 +674,18 @@ async def test_count_includes_comments_and_reactions(laptop):
 
 
 async def test_ticked_row_maps_to_its_chat_when_quiet_chats_come_first(laptop):
-    """A chat with nothing of mine still gets a plan entry (its reaction scan position) but no row."""
+    """A chat with nothing of mine gets a plan entry when the limit ended its search, but no row."""
     client = FakeClient()
     quiet = client.add_channel(50, "Quiet")
-    client.add_message(quiet, 4000, "nothing of mine", date=FRESH)
+    for _ in range(101):
+        client.add_message(quiet, 4000, "nothing of mine", date=FRESH)
     first = client.add_channel(100, "First")
     second = client.add_channel(200, "Second")
     a = client.add_message(first, ME, "a", date=FRESH).id
     b = client.add_message(second, ME, "b", date=FRESH).id
     ui = ScriptedUI(retention=0, pick=pick_titled("Second"))
-    await run_sweep(client, ui, laptop)
+    await run_sweep(client, ui, laptop, policy=Policy(reactions_scan_cap=100))
+    assert "  Quiet: " in ui.text
     assert ui.rows == ["First: 1 сообщение", "Second: 1 сообщение"]
     assert a in client.ids_in(first) and b not in client.ids_in(second)
 
@@ -702,9 +708,8 @@ async def test_unticked_chat_keeps_its_reactions_for_the_next_run(laptop):
     client.add_message(quiet, 4000, "nothing of mine", date=FRESH)
     ui = ScriptedUI(retention=0, pick=lambda rows: [])
     await run_sweep(client, ui, laptop)
-    state = json.loads(laptop.state_file.read_text())["reaction_scan"]
-    assert str(-1000000000100) not in state  # its reaction was found but not removed
-    assert str(-1000000000200) in state  # nothing there: the next run may start later
+    state = json.loads(laptop.state_file.read_text())["reactions"]
+    assert {chat: known["found"] for chat, known in state.items()} == {"-1000000000100": [liked.id], "-1000000000200": []}
     again = ScriptedUI(retention=0, pick=lambda rows: [])
     await run_sweep(client, again, laptop)
     assert again.rows == ["Left alone: 1 реакция"]
@@ -744,19 +749,19 @@ async def test_failed_reaction_is_found_again_after_a_later_batch(laptop):
     assert not bad._fake_my_reaction
 
 
-async def test_failed_reaction_keeps_the_earlier_scan_position(laptop):
+async def test_failed_reaction_stays_in_the_state_file(laptop):
     client = FlakyReactions()
     chat = client.add_channel(100, "Chat")
     client.add_message(chat, 4000, "before", date=FRESH)
     client.add_message(chat, ME, "keeps the chat in the list", date=FRESH)
     await run_sweep(client, ScriptedUI(retention=0, pick=lambda rows: []), laptop)
-    earlier = json.loads(laptop.state_file.read_text())["reaction_scan"][str(-1000000000100)]
+    assert json.loads(laptop.state_file.read_text())["reactions"][str(-1000000000100)]["found"] == []
     for i in range(6):
         client.add_message(chat, ME, f"mine {i}", date=FRESH)
     bad = client.add_message(chat, 4000, "liked", date=FRESH, my_reaction=True)
     client.fail_once.add(bad.id)
     await run_sweep(client, ScriptedUI(retention=0), laptop, policy=Policy(max_messages_per_run=4))
-    assert json.loads(laptop.state_file.read_text())["reaction_scan"][str(-1000000000100)] == earlier
+    assert json.loads(laptop.state_file.read_text())["reactions"][str(-1000000000100)]["found"] == [bad.id]
     again = ScriptedUI(retention=0)
     await run_sweep(client, again, laptop)
     assert again.rows == ["Chat: 1 реакция"]

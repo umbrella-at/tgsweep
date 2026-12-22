@@ -16,11 +16,12 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterator, Protocol
 
 from . import cleanup, i18n
-from .cleanup import ApplyProgress, ApplyReport, Plan, Policy, ScanPosition, ScanProgress, Target
+from .cleanup import ApplyProgress, ApplyReport, Plan, Policy, ScanProgress, Target
 from .home import Home, shown_path
 from .i18n import plural, t
 from .journal import Journal
 from .net import Sleep
+from .reactions import ChatReactions
 
 # (text key, retention in days); 0 means every message, today's included.
 RETENTION_CHOICES: list[tuple[str, int]] = [
@@ -29,6 +30,17 @@ RETENTION_CHOICES: list[tuple[str, int]] = [
     ("retention_2", 2),
     ("retention_7", 7),
     ("retention_30", 30),
+]
+
+# How far back reactions are searched: (text key, days); 0 means messages of any age.
+NO_REACTIONS = -1
+DEFAULT_DEPTH = 90
+DEPTH_CHOICES: list[tuple[str, int]] = [
+    ("depth_7", 7),
+    ("depth_90", DEFAULT_DEPTH),
+    ("depth_365", 365),
+    ("depth_all", 0),
+    ("depth_none", NO_REACTIONS),
 ]
 
 # Why a chat was left alone -> text key.
@@ -42,6 +54,11 @@ SKIP_NOTES = {
 
 def retention_choices() -> list[tuple[str, int]]:
     return [(t(key), days) for key, days in RETENTION_CHOICES]
+
+
+def depth_choices(retention: int) -> list[tuple[str, int]]:
+    """Without the depths that hold no message old enough to be deleted."""
+    return [(t(key), days) for key, days in DEPTH_CHOICES if days <= 0 or days > retention]
 
 
 def skip_note(reason: str) -> str:
@@ -63,8 +80,8 @@ class UI(Protocol):
     def progress(self, text: str | None) -> None:
         """A status line that keeps replacing itself while the search or the deletion runs; None removes it."""
 
-    async def choose(self, question: str, choices: list[tuple[str, int]]) -> int | None:
-        """The value of the chosen item, None when the user backs out."""
+    async def choose(self, question: str, choices: list[tuple[str, int]], default: int | None = None) -> int | None:
+        """The value of the chosen item, None when the user backs out. default: the value Enter alone takes."""
 
     async def pick(self, question: str, rows: list[str]) -> list[int] | None:
         """Indexes of the ticked rows, none ticked at the start. None when the user backs out."""
@@ -92,7 +109,11 @@ def target_counts(target: Target) -> tuple[int, int, int]:
 
 
 def shown_title(target: Target) -> str:
-    return t("title_comments_on_posts", title=target.title) if target.kind == "comments" else target.title
+    if target.kind == "comments":
+        return t("title_comments_on_posts", title=target.title)
+    if target.kind == "posts":
+        return t("title_reactions_to_posts", title=target.title)
+    return target.title
 
 
 def row(target: Target) -> str:
@@ -182,6 +203,22 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+async def _ask_about_reactions(ui: UI, policy: Policy, retention: int) -> Policy | None:
+    """The policy with the answers of the user in it, None when they back out."""
+    if not policy.searches_reactions:
+        return policy
+    depth = await ui.choose(t("which_depth"), depth_choices(retention), default=DEFAULT_DEPTH)
+    if depth is None:
+        return None
+    if depth == NO_REACTIONS:
+        return policy.model_copy(update={"include_reactions": False})
+    # Not yes_no: there Ctrl+C is an answer, and here it ends the run.
+    posts = await ui.choose(t("ask_posts"), [(t("answer_no"), 0), (t("answer_yes"), 1)], default=0)
+    if posts is None:
+        return None
+    return policy.model_copy(update={"reactions_window_days": depth, "reactions_on_posts": bool(posts)})
+
+
 async def sweep(
     client,
     ui: UI,
@@ -202,18 +239,20 @@ async def sweep(
     ui.say(t("account", name=_name(me)))
 
     retention = await ui.choose(t("which_messages"), retention_choices())
-    if retention is None:
+    answered = None if retention is None else await _ask_about_reactions(ui, policy, retention)
+    if retention is None or answered is None:
         ui.say(t("nothing_deleted"))
         return 0
+    switched_off = policy.searches_reactions and not answered.searches_reactions
+    policy = answered
 
     ui.say(t("searching"))
     reaction_state = home.load_state()
     started = now()
 
-    def remember(target: Target) -> None:
-        """A search cut short (Ctrl+C, a lost connection) keeps the chats it has finished."""
-        cleanup.keep_empty_scan(target, reaction_state, started)
-        # A file that is busy for a moment must not end an hour of search: the next chat saves everything
+    def remember() -> None:
+        """A search cut short (Ctrl+C, a lost connection) keeps what it has read."""
+        # A file that is busy for a moment must not end an hour of search: the next save writes everything
         # again, and after the search a file that still cannot be written is an error.
         with suppress(OSError):
             home.save_state(reaction_state)
@@ -221,16 +260,17 @@ async def sweep(
     try:
         plan = await cleanup.build_plan(
             client, me.id, policy, retention_days=retention, now=started, reaction_state=reaction_state,
-            sleep=sleep, progress=lambda p: ui.progress(scan_line(p)), on_checked=remember,
+            save_state=remember, sleep=sleep, progress=lambda p: ui.progress(scan_line(p)),
         )
     finally:
         ui.progress(None)
-    cleanup.keep_empty_scans(plan, reaction_state)
     home.save_state(reaction_state)
     ui.say(t("search_took", duration=duration(plan.stats.seconds), chats=plural(plan.stats.chats, "chat")))
     _say_skipped(ui, plan)
     if policy.searches_reactions:
         ui.say("\n".join(reaction_notes(plan, policy)))
+    elif switched_off:
+        ui.say(t("reactions_off"))
 
     found = [target for target in plan.targets if target.message_ids or target.reaction_ids]
     if not found:
@@ -342,7 +382,7 @@ async def _pick_and_delete(
     policy: Policy,
     *,
     me_id: int,
-    reaction_state: dict[str, ScanPosition],
+    reaction_state: dict[str, ChatReactions],
     save_state: Callable[[], None],
     sleep: Sleep,
     stopper: Stopper,
@@ -391,13 +431,20 @@ def _say_skipped(ui: UI, plan: Plan) -> None:
 
 def reaction_notes(plan: Plan, policy: Policy) -> list[str]:
     """Where the reaction search looked and where it stopped: nothing is left out without a word."""
-    lines = [t("reactions_window", days=plural(policy.reactions_window_days, "day"))]
+    if policy.reactions_window_days:
+        lines = [t("reactions_window", days=plural(policy.reactions_window_days, "day"))]
+    else:
+        lines = [t("reactions_all_time")]
+    if policy.searches_posts:
+        lines.append(t("reactions_posts"))
     if plan.resumed_chats:
         lines.append(t("reactions_rechecked", days=plural(policy.reactions_recheck_days, "day")))
     if plan.quiet_discussions:
         lines.append(t("reactions_quiet", count=plan.quiet_discussions))
     if plan.refused_discussions:
         lines.append(t("reactions_refused", count=plan.refused_discussions))
+    if plan.refused_channels:
+        lines.append(t("reactions_refused_channels", count=plan.refused_channels))
     capped = [f"  {shown_title(x)}: {i18n.date(x.reactions_capped_at)}" for x in plan.targets if x.reactions_capped_at]
     if capped:
         lines.append(t("reactions_capped", cap=i18n.number(policy.reactions_scan_cap)))

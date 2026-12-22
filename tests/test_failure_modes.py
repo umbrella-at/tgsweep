@@ -11,6 +11,7 @@ from telethon.tl import functions, types
 from fake import ME, NOW, FakeClient
 from tgsweep.cleanup import Policy, apply_plan, build_plan, delete_own
 from tgsweep.journal import Journal
+from tgsweep.reactions import ChatReactions
 
 pytestmark = pytest.mark.anyio
 
@@ -77,31 +78,31 @@ async def test_session_loss_during_delete_propagates(sleeper):
         await delete_own(client, group, [mine.id], me_id=ME, journal=Journal(None), sleep=sleeper)
 
 
-# --- reaction scan position -----------------------------------------------
+# --- found reactions stay remembered -------------------------------------
 
 
-async def test_reaction_scan_kept_when_unreact_fails(sleeper):
+async def test_a_reaction_stays_remembered_when_unreact_fails(sleeper):
     client = FakeClient()
     group = client.add_channel(100, "G")
-    client.add_message(group, SECOND, "x", date=OLD, my_reaction=True)
-    state: dict[str, int] = {}
+    liked = client.add_message(group, SECOND, "x", date=OLD, my_reaction=True).id
+    state: dict[str, ChatReactions] = {}
     plan = await build_plan(client, ME, Policy(), retention_days=2, now=NOW, reaction_state=state)
     client.request_errors[functions.messages.SendReactionRequest] = errors.MessageIdInvalidError(request=None)
     report = await apply_plan(client, plan, me_id=ME, journal=Journal(None), reaction_state=state, sleep=sleeper)
     assert report.failed == 1
-    assert state == {}
+    assert [known.found for known in state.values()] == [{liked}]
 
 
 async def test_reaction_session_loss_propagates(sleeper):
     client = FakeClient()
     group = client.add_channel(100, "G")
-    client.add_message(group, SECOND, "x", date=OLD, my_reaction=True)
-    state: dict[str, int] = {}
+    liked = client.add_message(group, SECOND, "x", date=OLD, my_reaction=True).id
+    state: dict[str, ChatReactions] = {}
     plan = await build_plan(client, ME, Policy(), retention_days=2, now=NOW, reaction_state=state)
     client.request_errors[functions.messages.SendReactionRequest] = errors.AuthKeyUnregisteredError(request=None)
     with pytest.raises(errors.AuthKeyUnregisteredError):
         await apply_plan(client, plan, me_id=ME, journal=Journal(None), reaction_state=state, sleep=sleeper)
-    assert state == {}
+    assert [known.found for known in state.values()] == [{liked}]
 
 
 # --- FloodWait on the discussion group lookup -------------------------------

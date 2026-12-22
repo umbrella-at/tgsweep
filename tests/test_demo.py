@@ -38,8 +38,7 @@ EXPECTED = {
         "took": "21 chats checked.",
         "left": ["Left alone:", "  private chats and bots (never opened): 3",
                  "  chats you created (skipped so your own group is not emptied): 1",
-                 "  channels (remove your own posts and your reactions to posts in Telegram itself, "
-                 "comments on posts are searched separately): 1",
+                 "  channels (delete your own posts in Telegram itself, comments on posts are searched separately): 1",
                  "Reactions are searched in messages from the last 90 days, older ones are not checked."],
         "rows": ["Building neighbors: 37 messages", "Book club: 12 messages, 4 reactions",
                  "Morning runs: 8 messages", "Neighborhood notices: 3 messages, 2 reactions"],
@@ -52,8 +51,7 @@ EXPECTED = {
         "took": "просмотрено 21 чат.",
         "left": ["Не трогаю:", "  личные чаты и боты (их не открываю): 3",
                  "  чаты, которые вы создали (пропускаю, чтобы не опустошить вашу же группу): 1",
-                 "  каналы (свои посты и реакции на посты убирайте в самом Telegram, "
-                 "комментарии к постам ищу отдельно): 1",
+                 "  каналы (свои посты удаляйте в самом Telegram, комментарии к постам ищу отдельно): 1",
                  "Реакции ищу в сообщениях за последние 90 дней, более старые не проверяю."],
         "rows": ["Соседи по дому: 37 сообщений", "Книжный клуб: 12 сообщений, 4 реакции",
                  "Бег по утрам: 8 сообщений", "Объявления района: 3 сообщения, 2 реакции"],

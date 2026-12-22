@@ -149,9 +149,9 @@ def values() -> dict[str, object]:
 def busy_plan() -> Plan:
     """A search that has something to say on every point about reactions."""
     targets = [Target(None, n, values()["title"], kind, reactions_capped_at=datetime(2026, 11, 3, tzinfo=timezone.utc))
-               for n, kind in enumerate(["megagroup", "comments"])]
+               for n, kind in enumerate(["megagroup", "comments", "posts"])]
     return Plan("p", datetime.now(timezone.utc), 0, datetime.now(timezone.utc), targets,
-                resumed_chats=3, quiet_discussions=12, refused_discussions=2)
+                resumed_chats=3, quiet_discussions=12, refused_discussions=2, refused_channels=2)
 
 
 def program_texts() -> dict[str, str]:
@@ -163,7 +163,7 @@ def program_texts() -> dict[str, str]:
         assert fields <= filled.keys(), (key, fields - filled.keys())
         texts[key] = t(key, **{name: filled[name] for name in fields})
     texts["credentials_help"] = cli.credentials_help()
-    texts["reactions"] = "\n".join(app.reaction_notes(busy_plan(), Policy()))
+    texts["reactions"] = "\n".join(app.reaction_notes(busy_plan(), Policy(reactions_on_posts=True)))
     texts["skipped"] = t("skipped_header") + "\n" + "\n".join(f"  {app.skip_note(r)}: 3" for r in app.SKIP_NOTES)
     return texts
 
@@ -335,19 +335,46 @@ async def test_choose_and_type_in_break_by_words(columns, lines, lang):
     set_lang(lang)
     term = Terminal(columns, lines)
     with create_pipe_input() as pipe:
-        ui = KeyedUI(term, pipe, [DOWN * 3 + ENTER, "53" + ENTER])
+        ui = KeyedUI(term, pipe, [DOWN * 3 + ENTER, ENTER, "53" + ENTER])
         assert await ui.choose(t("which_messages"), app.retention_choices()) == 7
+        assert await ui.choose(t("which_depth"), app.depth_choices(0), default=90) == 90
         assert await ui.type_in(t("confirm_number", total=53)) == "53"
-    asked = question_rows(ui.asked[0])
-    assert read_back(asked, columns) == normalized(f"? {t('which_messages')} {t('choose_hint')}")
+    for rows, question in zip(ui.asked, ("which_messages", "which_depth")):
+        assert read_back(question_rows(rows), columns).endswith(normalized(f"? {t(question)} {t('choose_hint')}"))
+        assert max(columns_of(row) for row in rows) <= columns - 1
     assert read_back(term.text(), columns) == normalized(
-        f"? {t('which_messages')} {t('retention_7')} ? {t('confirm_number', total=53)} 53"
+        f"? {t('which_messages')} {t('retention_7')} ? {t('which_depth')} {t('depth_90')} "
+        f"? {t('confirm_number', total=53)} 53"
     )
 
 
+@pytest.mark.anyio
+async def test_the_default_is_marked_by_the_cursor_only():
+    """A highlight that stays on the default after the cursor has left it would show two answers at once."""
+    term, screens = Terminal(80, 24), []
+    with create_pipe_input() as pipe:
+        ui = KeyedUI(term, pipe, [""])
+
+        def look(app):
+            rows = term.text()
+            marked = {rows[y].strip() for y, row in term.screen.buffer.items() for cell in row.values() if cell.reverse}
+            screens.append(([row for row in rows if row.startswith(" »")], marked))
+            pipe.send_text({1: DOWN, 2: ENTER}.get(len(screens), ""))
+
+        plain = ui._answer
+
+        async def watched(question, answer=None):
+            question.application.after_render += look
+            return await plain(question, answer)
+
+        ui._answer = watched
+        assert await ui.choose(t("ask_posts"), [("Нет", 0), ("Да", 1)], default=0) == 1
+    assert screens[:2] == [([" » Нет"], set()), ([" » Да"], set())]
+
+
 async def run_on_terminal(lang: str, root, monkeypatch, columns: int = 80, lines: int = 24) -> KeyedUI:
-    """The whole program on Maria's made-up account (scripts/demo.py), without pauses: 7 days, the
-    first two chats, the number 53, then Enter on the sign-out question."""
+    """The whole program on Maria's made-up account (scripts/demo.py), without pauses: 7 days, Enter on
+    both questions about reactions, the first two chats, the number 53, then Enter on the sign-out question."""
     from fake import NOW, FakeClient
     from test_demo import load_demo
     from test_laptop import no_sleep
@@ -362,7 +389,8 @@ async def run_on_terminal(lang: str, root, monkeypatch, columns: int = 80, lines
     home = Home(root)
     term = Terminal(columns, lines)
     with create_pipe_input() as pipe:
-        ui = KeyedUI(term, pipe, [DOWN * 3 + ENTER, " " + DOWN + " " + ENTER, "53" + ENTER, ENTER], whole=[str(root)])
+        keys = [DOWN * 3 + ENTER, ENTER, ENTER, " " + DOWN + " " + ENTER, "53" + ENTER, ENTER]
+        ui = KeyedUI(term, pipe, keys, whole=[str(root)])
         args = argparse.Namespace(code=False, logout=False, left=False)
         assert await cli.run(args, home, ui, client_factory=demo.factory_for(client)) == 0
     return ui
@@ -376,6 +404,7 @@ async def test_the_whole_run_reads_whole_on_an_80x24_terminal(lang, tmp_path, mo
     ui = await run_on_terminal(lang, root, monkeypatch)
     shown = read_back(ui.term.scrolled() + ui.term.text(), 80)
     said = [
+        t("which_depth") + " " + t("depth_90"), t("ask_posts") + " " + t("answer_no"),
         t("searching"), t("skip_broadcast") + ": 1", t("pick_chats") + " " + t("picked_many", count=2),
         t("will_delete", counts=app.counts(49, 0, 4), chats=i18n.plural(2, "chat_in"), minutes=i18n.plural(1, "minute")),
         t("report_done", messages=49, comments=0, reactions=4),
@@ -383,7 +412,7 @@ async def test_the_whole_run_reads_whole_on_an_80x24_terminal(lang, tmp_path, mo
         t("ask_sign_out") + " " + t("answer_yes"), t("signed_out"),
     ]
     assert [text for text in said if normalized(text) not in shown] == []
-    after_search, sign_out = ui.asked[1], ui.asked[3]
+    after_search, sign_out = ui.asked[3], ui.asked[5]
     assert normalized(f"? {t('pick_chats')} {t('pick_hint')}") in read_back(after_search, 80)
     assert read_back(sign_out, 80).endswith(normalized(f"? {t('ask_sign_out')} (Y/n)"))
     assert max(columns_of(row) for row in after_search + sign_out + ui.term.text()) <= 79

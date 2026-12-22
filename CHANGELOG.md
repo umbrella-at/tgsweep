@@ -2,6 +2,28 @@
 
 All notable changes to tgsweep are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- tgsweep asks how far back to look for your reactions: 7 days, 90 days, a year, all time, or not at all. 90 days stays the default. There is no 7 days option when you delete only messages older than 7 or 30 days.
+- Reactions on channel posts. tgsweep asks whether to look for them, and the default is no. Your own posts are neither searched nor deleted, and channels you created are skipped. A channel that Telegram refuses to show does not stop the search.
+- The search is saved inside a long chat too, every 5,000 messages. Before, a search cut short in the middle of a chat read that chat from the start again.
+
+### Changed
+
+- Chats are read from new messages to old ones. When a chat has more new messages than one search reads, the oldest are left for the next search. Before, the newest were left.
+- A search of a year or of all time has no limit of 20,000 messages in a chat. For 7 and 90 days the limit stays.
+- Reactions that were found and not removed are remembered and offered again without reading the chat again. Before that, tgsweep checks that they are still there.
+- The first search after the update reads the chosen period from the start: `state.json` of 0.4.2 and older is not used. The file now also holds the numbers of the messages where a reaction was found and not removed yet. As before, it has no titles or texts.
+- After a long break a search reads only the period you chose. Before, it read everything since the last check.
+
+### Fixed
+
+- Paid reactions are not offered: Telegram does not give Stars back, so they could not be removed and came up again after every run.
+
+Thanks to @kennelken.
+
 ## [0.4.2] - 2026-12-22
 
 ### Added

@@ -26,6 +26,19 @@ TEXTS: dict[str, dict[str, str]] = {
     "retention_2": {"ru": "Старше 2 дней", "en": "Older than 2 days"},
     "retention_7": {"ru": "Старше 7 дней", "en": "Older than 7 days"},
     "retention_30": {"ru": "Старше 30 дней", "en": "Older than 30 days"},
+    "which_depth": {
+        "ru": "На сообщениях за какой срок искать ваши реакции?",
+        "en": "How far back should tgsweep look for your reactions?",
+    },
+    "depth_7": {"ru": "За 7 дней, быстро", "en": "Last 7 days, quick"},
+    "depth_90": {"ru": "За 90 дней", "en": "Last 90 days"},
+    "depth_365": {"ru": "За год, может занять несколько часов", "en": "Last year, can take several hours"},
+    "depth_all": {"ru": "За всё время, дольше всего", "en": "All time, takes the longest"},
+    "depth_none": {"ru": "Не искать реакции", "en": "Do not look for reactions"},
+    "ask_posts": {
+        "ru": "Искать реакции и на постах каналов?",
+        "en": "Look for your reactions on channel posts too?",
+    },
     # --- app: what is left alone ---
     "skipped_header": {"ru": "Не трогаю:", "en": "Left alone:"},
     "skip_dm": {"ru": "личные чаты и боты (их не открываю)", "en": "private chats and bots (never opened)"},
@@ -34,9 +47,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "en": "chats you created (skipped so your own group is not emptied)",
     },
     "skip_broadcast": {
-        "ru": "каналы (свои посты и реакции на посты убирайте в самом Telegram, комментарии к постам ищу отдельно)",
-        "en": "channels (remove your own posts and your reactions to posts in Telegram itself, "
-        "comments on posts are searched separately)",
+        "ru": "каналы (свои посты удаляйте в самом Telegram, комментарии к постам ищу отдельно)",
+        "en": "channels (delete your own posts in Telegram itself, comments on posts are searched separately)",
     },
     "skip_unsupported": {"ru": "чаты неизвестного типа", "en": "chats of an unknown type"},
     # --- app: where reactions were searched ---
@@ -44,9 +56,21 @@ TEXTS: dict[str, dict[str, str]] = {
         "ru": "Реакции ищу в сообщениях за последние {days}, более старые не проверяю.",
         "en": "Reactions are searched in messages from the last {days}, older ones are not checked.",
     },
+    "reactions_all_time": {
+        "ru": "Реакции ищу в сообщениях за всё время.",
+        "en": "Reactions are searched in all messages, however old.",
+    },
+    "reactions_off": {
+        "ru": "Реакции не ищу: так вы выбрали.",
+        "en": "Reactions were not searched, as you chose.",
+    },
+    "reactions_posts": {
+        "ru": "В каналах ищу только ваши реакции на посты, свои посты удаляйте в самом Telegram.",
+        "en": "In channels only your reactions to posts are searched, delete your own posts in Telegram itself.",
+    },
     "reactions_rechecked": {
-        "ru": "В чатах, которые уже проверялись, читаю новые сообщения и {days} до прошлой проверки.",
-        "en": "In chats checked before, only new messages and the {days} before the last check are read.",
+        "ru": "В чатах, которые уже проверялись, читаю только непрочитанное и {days} до прошлой проверки.",
+        "en": "In chats checked before, only what was not read yet and the {days} before the last check are read.",
     },
     "reactions_quiet": {
         "ru": "Обсуждения каналов, где ваших комментариев не нашлось (реакции там не ищу): {count}",
@@ -56,19 +80,24 @@ TEXTS: dict[str, dict[str, str]] = {
         "ru": "Обсуждения каналов, где Telegram не дал проверить реакции: {count}",
         "en": "Channel discussions where Telegram did not let reactions be checked: {count}",
     },
+    "reactions_refused_channels": {
+        "ru": "Каналы, где Telegram не дал проверить реакции: {count}",
+        "en": "Channels where Telegram did not let reactions be checked: {count}",
+    },
     "reactions_capped": {
         "ru": "За один поиск читаю в чате до {cap} новых сообщений. Здесь их больше, "
-        "реакции проверены только до даты:",
+        "реакции проверены только с даты:",
         "en": "One search reads up to {cap} new messages in a chat. These chats have more, "
-        "reactions are checked only up to:",
+        "reactions are checked only from:",
     },
     "reactions_capped_next": {
-        "ru": "Следующий поиск пойдёт дальше, если снять найденные в этих чатах реакции.",
-        "en": "The next search goes further once the reactions found in these chats are removed.",
+        "ru": "Следующий поиск продолжит с более старых сообщений.",
+        "en": "The next search goes on with older messages.",
     },
     "nothing": {"ru": "ничего", "en": "nothing"},
     # --- app and cleanup: titles and time ---
     "title_comments_on_posts": {"ru": "{title} (комментарии к постам)", "en": "{title} (comments on posts)"},
+    "title_reactions_to_posts": {"ru": "{title} (реакции на посты)", "en": "{title} (reactions to posts)"},
     "title_comments": {"ru": "{title} (комментарии)", "en": "{title} (comments)"},
     "seconds": {"ru": "{seconds} с", "en": "{seconds} s"},
     "minutes": {"ru": "{minutes} мин", "en": "{minutes} min"},
@@ -97,12 +126,11 @@ TEXTS: dict[str, dict[str, str]] = {
     "which_messages": {"ru": "Какие ваши сообщения удалить?", "en": "Which of your messages to delete?"},
     "nothing_deleted": {"ru": "Ничего не удалено.", "en": "Nothing was deleted."},
     "searching": {
-        "ru": "Ищу ваши сообщения в группах и комментарии к постам. Если групп много, первый поиск может занять "
-        "около часа. Прервать можно в любой момент (Ctrl+C): проверенные чаты запомнятся, и следующий поиск "
-        "пройдёт быстрее.",
-        "en": "Looking for your messages in groups and your comments on posts. With many groups the first search "
-        "can take about an hour. You can stop it at any time (Ctrl+C): the chats already checked are remembered, "
-        "and the next search is faster.",
+        "ru": "Ищу ваши сообщения в группах и комментарии к постам. Если чатов много, поиск может быть долгим. "
+        "Прервать можно в любой момент (Ctrl+C): проверенное запомнится, и следующий поиск пройдёт быстрее.",
+        "en": "Looking for your messages in groups and your comments on posts. With many chats the search can take "
+        "long. You can stop it at any time (Ctrl+C): what is already checked is remembered, and the next search "
+        "is faster.",
     },
     "search_took": {"ru": "Поиск занял {duration}, просмотрено {chats}.", "en": "Search took {duration}, {chats} checked."},
     "nothing_found": {
