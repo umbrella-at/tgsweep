@@ -365,8 +365,23 @@ def test_site_mockups_match_program(lang):
     answered = f"? {depth} {i18n.t('depth_90')}\n? {posts} {i18n.t('answer_no')}\n{i18n.t('searching')}\n"
     assert text.count(answered) == 2
     assert (text.count(depth[:20]), text.count(posts[:20])) == (3, 2)
+    # The question about the chats: reactions are among what was found, so it names them.
+    assert text.count(f"? {i18n.t('pick_chats_reactions')} {ui.pick_hint()}\n") == 2
+    assert i18n.t("pick_chats") not in text
     # The answer to the last question, in the page's language as the program gives it.
     assert f"? {i18n.t('ask_sign_out')} {i18n.t('answer_yes')}\n" in text
+
+
+@pytest.mark.parametrize("lang", PAGES)
+def test_the_link_preview_asks_what_the_program_asks(lang):
+    from tgsweep import app, i18n
+
+    i18n.set_lang(lang)
+    template = (REPO / "scripts" / "og.html").read_text(encoding="utf-8")
+    picture = re.search(rf'<pre lang="{lang}">(.*?)</pre>', template, re.S).group(1)
+    words = " ".join(re.sub(r"<[^>]+>", "", picture).split())
+    assert words.startswith(f"? {i18n.t('pick_chats_reactions')} » ")
+    assert f"{MOCKUP[lang]['chats'][1]}: {app.counts(0, 0, 4)}" in words
 
 
 class Shape(HTMLParser):

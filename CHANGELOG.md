@@ -10,9 +10,11 @@ All notable changes to tgsweep are listed here. The format follows [Keep a Chang
 - Reactions on channel posts. tgsweep asks whether to look for them, and the default is no. Your own posts are neither searched nor deleted, and channels you created are skipped. A channel that Telegram refuses to show does not stop the search.
 - The search is saved inside a long chat too, every 5,000 messages. Before, a search cut short in the middle of a chat read that chat from the start again.
 - A search cut short goes on. Run tgsweep again within a day and choose the same ages: what the search has read is not read again. A reaction put in between on a message already read is found by the next search.
+- A group that became a supergroup stands in the list as two rows, because Telegram keeps the messages from before the change apart. The older part is now marked "(earlier messages)" and stands right after its chat, and a note says that both rows are one chat.
 
 ### Changed
 
+- The question about the chats names reactions too when some were found.
 - Chats are read from new messages to old ones. When a chat has more new messages than one search reads, the oldest are left for the next search. Before, the newest were left.
 - A search of a year or of all time has no limit of 20,000 messages in a chat. For 7 and 90 days the limit stays.
 - Reactions that were found and not removed are remembered and offered again without reading the chat again. Before that, tgsweep checks that they are still there.
@@ -22,6 +24,8 @@ All notable changes to tgsweep are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - Paid reactions are not offered: Telegram does not give Stars back, so they could not be removed and came up again after every run.
+- A reaction that is already gone when tgsweep comes to remove it counts as removed. Before, the report said that it could not be deleted.
+- On macOS the system language comes before the `LANG` variable. Some terminals, iTerm among them, set `LANG` by the region, so on a Mac in English with the region Russia tgsweep spoke Russian.
 
 Thanks to @kennelken.
 

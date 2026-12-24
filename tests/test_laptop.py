@@ -16,9 +16,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from telethon.tl import types
 
 from fake import ME, NOW, FakeClient
-from tgsweep import app, cli, home as home_mod
+from tgsweep import app, cli, home as home_mod, i18n
 from tgsweep.app import Stopper, sweep
 from tgsweep.cleanup import Policy
 from tgsweep.errors import ConfigError
@@ -1180,3 +1181,84 @@ def test_main_routes_library_warnings_through_the_ui(monkeypatch, tmp_path):
     finally:
         lib.handlers[:], lib.level, lib.propagate = saved
     assert len(seen[0]) == 1
+
+
+# --- a group that became a supergroup --------------------------------------------
+
+
+def grown_group(client, order):
+    """The parts of one chat and another group, in the order of the chat list; each has a message of mine."""
+    made = {}
+    for name in order:
+        made[name] = client.add_group(200, "Club") if name == "old" else client.add_channel({"new": 300, "other": 400}[name], name)
+        client.add_message(made[name], ME, "mine", date=OLD)
+    made["old"].migrated_to, made["old"].deactivated = types.InputChannel(channel_id=300, access_hash=1), True
+    return made
+
+
+@pytest.mark.parametrize("order, shown", [
+    (("new", "other", "old"), ("new", "old", "other")),
+    (("old", "other", "new"), ("other", "new", "old")),
+    (("other", "old", "new"), ("other", "new", "old")),
+])
+async def test_the_older_part_follows_its_chat_wherever_it_was(laptop, order, shown):
+    client = FakeClient()
+    grown_group(client, order)
+    ui = ScriptedUI(retention=0, pick=lambda rows: [])
+    await run_sweep(client, ui, laptop)
+    titles = {"new": "new", "old": "Club (ранняя переписка)", "other": "other"}
+    assert ui.rows == [f"{titles[name]}: 1 сообщение" for name in shown]
+    assert ui.lines[-2] == i18n.t("earlier_note")  # the last thing said before the question
+
+
+async def test_the_older_part_alone_stays_where_it_was_and_needs_no_note(laptop):
+    client = FakeClient()
+    made = grown_group(client, ("other", "old", "new"))
+    client.chat_of(made["new"]).messages.clear()
+    last = client.add_channel(500, "last")
+    client.add_message(last, ME, "mine", date=OLD)
+    ui = ScriptedUI(retention=0, pick=lambda rows: [])
+    await run_sweep(client, ui, laptop)
+    assert ui.rows == ["other: 1 сообщение", "Club (ранняя переписка): 1 сообщение", "last: 1 сообщение"]
+    assert "Чтобы удалить всё" not in ui.text
+
+
+async def test_the_older_part_is_named_everywhere_and_in_english(laptop):
+    i18n.set_lang("en")
+    client = FakeClient()
+    made = grown_group(client, ("new", "old"))
+    for _ in range(101):
+        client.add_message(made["old"], 4000, "x", date=OLD)
+    ui = ScriptedUI(retention=0)
+    await run_sweep(client, ui, laptop, policy=Policy(reactions_scan_cap=100))
+    named = "Club (earlier messages)"
+    assert ui.rows == ["new: 1 message", f"{named}: 1 message"]
+    assert (
+        '"Earlier messages" are the beginning of the same chat: Telegram keeps them apart. '
+        "To delete everything, select both rows."
+    ) in ui.lines
+    said = [line for line in ui.status if line and "Club" in line]
+    assert any(line.startswith("Chat 2 of 2") for line in said) and any(line.startswith("Deleting") for line in said)
+    assert all(line.endswith(named) for line in said)
+    assert f"\n  {named}: 2026-" in ui.text  # the limit of the reaction search
+
+
+async def test_the_start_of_a_search_without_reactions_in_english(laptop):
+    i18n.set_lang("en")
+    ui = ScriptedUI(retention=0)
+    await run_sweep(FakeClient(), ui, laptop, policy=Policy(include_reactions=False))
+    assert "Looking for your messages in groups and your comments on posts. It usually takes a few minutes." in ui.lines
+
+
+async def test_the_question_names_reactions_in_english(laptop):
+    i18n.set_lang("en")
+    client, asked = FakeClient(), []
+    client.add_message(client.add_channel(100, "Chat"), 4000, "x", date=OLD, my_reaction=True)
+
+    class Asked(ScriptedUI):
+        async def pick(self, question, rows):
+            asked.append(question)
+            return await super().pick(question, rows)
+
+    await run_sweep(client, Asked(retention=0), laptop)
+    assert asked == ["Select the chats to delete your messages and reactions from:"]

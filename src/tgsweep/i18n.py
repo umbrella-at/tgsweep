@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from contextlib import suppress
 from datetime import datetime
 from typing import Callable, Mapping
 
@@ -98,6 +99,7 @@ TEXTS: dict[str, dict[str, str]] = {
     # --- app and cleanup: titles and time ---
     "title_comments_on_posts": {"ru": "{title} (комментарии к постам)", "en": "{title} (comments on posts)"},
     "title_reactions_to_posts": {"ru": "{title} (реакции на посты)", "en": "{title} (reactions to posts)"},
+    "title_earlier": {"ru": "{title} (ранняя переписка)", "en": "{title} (earlier messages)"},
     "title_comments": {"ru": "{title} (комментарии)", "en": "{title} (comments)"},
     "seconds": {"ru": "{seconds} с", "en": "{seconds} s"},
     "minutes": {"ru": "{minutes} мин", "en": "{minutes} min"},
@@ -138,6 +140,10 @@ TEXTS: dict[str, dict[str, str]] = {
         "long. You can stop it at any time (Ctrl+C): what is already checked is remembered, and the next search "
         "is faster.",
     },
+    "searching_messages": {
+        "ru": "Ищу ваши сообщения в группах и комментарии к постам. Обычно это несколько минут.",
+        "en": "Looking for your messages in groups and your comments on posts. It usually takes a few minutes.",
+    },
     "search_took": {"ru": "Поиск занял {duration}, просмотрено {chats}.", "en": "Search took {duration}, {chats} checked."},
     "nothing_found": {
         "ru": "Удалять нечего: ваших сообщений в группах нет.",
@@ -149,7 +155,17 @@ TEXTS: dict[str, dict[str, str]] = {
         "en": "Nothing to delete: you have no messages older than {days}. "
         'To delete recent ones too, choose "All, including today\'s".',
     },
+    "earlier_note": {
+        "ru": "«Ранняя переписка» - это начало того же чата: Telegram хранит его отдельно. Чтобы удалить всё, "
+        "отметьте обе строки.",
+        "en": '"Earlier messages" are the beginning of the same chat: Telegram keeps them apart. To delete everything, '
+        "select both rows.",
+    },
     "pick_chats": {"ru": "Отметьте чаты, где удалить ваши сообщения:", "en": "Select the chats to delete your messages from:"},
+    "pick_chats_reactions": {
+        "ru": "Отметьте чаты, где удалить ваши сообщения и реакции:",
+        "en": "Select the chats to delete your messages and reactions from:",
+    },
     "none_picked": {"ru": "Ни один чат не отмечен, ничего не удалено.", "en": "No chats selected, nothing was deleted."},
     "will_delete": {
         "ru": "Будет удалено: {counts} в {chats}. Вернуть их будет нельзя. Это займёт примерно {minutes}.",
@@ -523,20 +539,23 @@ def detect_lang(
     mac_languages: Callable[[], list[str]],
     windows_langid: Callable[[], int],
 ) -> str:
-    """The system language: the environment in gettext's order, then macOS or Windows settings, else en."""
-    for name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+    """The system language: the environment in gettext's order, then the Windows settings, else en.
+
+    On macOS the system settings come before LANG: terminals set LANG themselves, and iTerm takes the region
+    for it, so a Mac in English with the region Russia has LANG=ru_RU.
+    """
+    for name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES"):
         value = env.get(name, "")
         if name == "LANGUAGE":
             value = value.split(":")[0]
-        found = _lang_of(value)
-        if found:
+        if found := _lang_of(value):
             return found
     if platform == "darwin":
-        try:
-            languages = mac_languages()
-        except Exception:  # no defaults, a timeout, a strange answer: not known
-            return "en"
-        return (_lang_of(languages[0]) if languages else None) or "en"
+        with suppress(Exception):  # no defaults, a timeout, a strange answer: not known, LANG is left
+            if found := _lang_of(mac_languages()[0]):
+                return found
+    if found := _lang_of(env.get("LANG", "")):
+        return found
     if platform == "win32":
         try:
             langid = windows_langid()

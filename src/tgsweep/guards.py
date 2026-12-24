@@ -85,5 +85,12 @@ def is_admin(entity) -> bool:
     return is_creator(entity) or getattr(entity, "admin_rights", None) is not None
 
 
+def grown_into(entity) -> int | None:
+    """The supergroup an ordinary group has become. Telegram keeps the messages from before in the old group,
+    a chat of its own in the chat list; in the app the two are one chat."""
+    moved = getattr(entity, "migrated_to", None)
+    return None if moved is None else peer_id(types.PeerChannel(moved.channel_id))
+
+
 def display_title(entity) -> str:
     return utils.get_display_name(entity) or str(getattr(entity, "id", "?"))

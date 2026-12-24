@@ -298,12 +298,12 @@ async def test_pick_question_breaks_by_words_and_answers_in_the_program_language
     term = Terminal(columns, lines)
     with create_pipe_input() as pipe:
         ui = KeyedUI(term, pipe, [keys])
-        assert await ui.pick(t("pick_chats"), ROWS[lang]) == result
+        assert await ui.pick(t("pick_chats_reactions"), ROWS[lang]) == result
     asked = question_rows(ui.asked[0])
-    assert read_back(asked, columns) == normalized(f"? {t('pick_chats')} {t('pick_hint')}")
+    assert read_back(asked, columns) == normalized(f"? {t('pick_chats_reactions')} {t('pick_hint')}")
     assert max(columns_of(row) for row in asked) <= columns - 1
     answered = {"ru": ru, "en": en}[lang]
-    assert read_back(term.text(), columns) == normalized(f"? {t('pick_chats')} {answered}")
+    assert read_back(term.text(), columns) == normalized(f"? {t('pick_chats_reactions')} {answered}")
     shown = " ".join(term.text())
     assert "done" not in shown and "selection" not in shown
 
@@ -405,7 +405,7 @@ async def test_the_whole_run_reads_whole_on_an_80x24_terminal(lang, tmp_path, mo
     shown = read_back(ui.term.scrolled() + ui.term.text(), 80)
     said = [
         t("which_depth") + " " + t("depth_90"), t("ask_posts") + " " + t("answer_no"),
-        t("searching"), t("skip_broadcast") + ": 1", t("pick_chats") + " " + t("picked_many", count=2),
+        t("searching"), t("skip_broadcast") + ": 1", t("pick_chats_reactions") + " " + t("picked_many", count=2),
         t("will_delete", counts=app.counts(49, 0, 4), chats=i18n.plural(2, "chat_in"), minutes=i18n.plural(1, "minute")),
         t("report_done", messages=49, comments=0, reactions=4),
         t("report_journal", path=root / "logs" / "actions.jsonl"),
@@ -413,7 +413,7 @@ async def test_the_whole_run_reads_whole_on_an_80x24_terminal(lang, tmp_path, mo
     ]
     assert [text for text in said if normalized(text) not in shown] == []
     after_search, sign_out = ui.asked[3], ui.asked[5]
-    assert normalized(f"? {t('pick_chats')} {t('pick_hint')}") in read_back(after_search, 80)
+    assert normalized(f"? {t('pick_chats_reactions')} {t('pick_hint')}") in read_back(after_search, 80)
     assert read_back(sign_out, 80).endswith(normalized(f"? {t('ask_sign_out')} (Y/n)"))
     assert max(columns_of(row) for row in after_search + sign_out + ui.term.text()) <= 79
 

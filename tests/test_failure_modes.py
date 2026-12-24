@@ -93,6 +93,20 @@ async def test_a_reaction_stays_remembered_when_unreact_fails(sleeper):
     assert [known.found for known in state.values()] == [{liked}]
 
 
+async def test_a_reaction_already_gone_is_written_down_as_removed(sleeper):
+    client = FakeClient()
+    group = client.add_channel(100, "G")
+    liked = client.add_message(group, SECOND, "x", date=OLD, my_reaction=True).id
+    state: dict[str, ChatReactions] = {}
+    plan = await build_plan(client, ME, Policy(), retention_days=2, now=NOW, reaction_state=state)
+    client.request_errors[functions.messages.SendReactionRequest] = errors.MessageNotModifiedError(request=None)
+    journal = Journal(None)
+    report = await apply_plan(client, plan, me_id=ME, journal=journal, reaction_state=state, sleep=sleeper)
+    assert (report.reactions, report.failed) == (1, 0)
+    assert [known.found for known in state.values()] == [set()]
+    assert [(r["msg_id"], r["action"], r["result"]) for r in journal.records] == [(liked, "unreact", "done")]
+
+
 async def test_reaction_session_loss_propagates(sleeper):
     client = FakeClient()
     group = client.add_channel(100, "G")

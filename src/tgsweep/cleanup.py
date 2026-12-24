@@ -11,6 +11,7 @@ import asyncio
 import dataclasses
 import secrets
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -234,6 +235,28 @@ class Plan:
         return self.messages + self.comments + self.reactions
 
 
+def chat_title(entity) -> str:
+    title = guards.display_title(entity)
+    return title if guards.grown_into(entity) is None else i18n.t("title_earlier", title=title)
+
+
+def older_part_listed(targets: list[Target]) -> bool:
+    """Whether a supergroup stands in the list together with the group it was before."""
+    listed = {target.chat_id for target in targets}
+    return any(guards.grown_into(target.entity) in listed for target in targets)
+
+
+def older_part_next(targets: list[Target]) -> list[Target]:
+    """The same targets, each group that became a supergroup right after it. Alone it stays where it was."""
+    at = {target.chat_id: n for n, target in enumerate(targets)}
+
+    def place(target: Target) -> tuple[int, bool]:
+        newer = at.get(guards.grown_into(target.entity))
+        return (at[target.chat_id], False) if newer is None else (newer, True)
+
+    return sorted(targets, key=place)
+
+
 async def collect_own_ids(
     client, entity, cutoff: datetime, *, sleep: Sleep, by_out: bool = False, max_retries: int = 10,
     on_read: Callable[[int], None] | None = None,
@@ -339,9 +362,9 @@ async def build_plan(
         existing = targets.get(chat_id)
         if existing is not None:
             existing.kind = kind
-            existing.title = guards.display_title(entity)
+            existing.title = chat_title(entity)
         else:
-            targets[chat_id] = Target(entity, chat_id, guards.display_title(entity), kind)
+            targets[chat_id] = Target(entity, chat_id, chat_title(entity), kind)
 
     stats.seconds_dialogs = clock() - started
     stats.chats = len(targets)
@@ -744,10 +767,15 @@ class ApplyReport:
 
 
 async def remove_my_reaction(client, entity, msg_id: int, *, sleep: Sleep) -> None:
-    """An empty reaction list removes only my own reactions on the message."""
-    await flood_retry(
-        lambda: client(functions.messages.SendReactionRequest(peer=entity, msg_id=msg_id, reaction=[])), sleep=sleep
-    )
+    """An empty reaction list removes only my own reactions on the message.
+
+    MESSAGE_NOT_MODIFIED means there is none by now, which is what was asked for. A post and its copy in the
+    discussion seem to share a reaction: with both rows ticked the second one is gone already.
+    """
+    with suppress(errors.MessageNotModifiedError):
+        await flood_retry(
+            lambda: client(functions.messages.SendReactionRequest(peer=entity, msg_id=msg_id, reaction=[])), sleep=sleep
+        )
 
 
 async def apply_plan(

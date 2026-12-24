@@ -255,7 +255,7 @@ async def sweep(
             ui.say(t("going_on"))
         else:
             cut = CutSearch(started, policy.reactions_window_days, retention)
-    ui.say(t("searching"))
+    ui.say(t("searching") if policy.searches_reactions else t("searching_messages"))
 
     def remember() -> None:
         """A search cut short (Ctrl+C, a lost connection) keeps what it has read, and that it was cut."""
@@ -397,7 +397,11 @@ async def _pick_and_delete(
     stopper: Stopper,
 ) -> int:
     """The owner ticks chats and types the count; only then the deletion runs, and the report follows."""
-    picked = await ui.pick(t("pick_chats"), [row(target) for target in found])
+    found = cleanup.older_part_next(found)  # the rows and the targets in one order: the ticks come back as numbers
+    if cleanup.older_part_listed(found):
+        ui.say(t("earlier_note"))
+    question = t("pick_chats_reactions") if any(target.reaction_ids for target in found) else t("pick_chats")
+    picked = await ui.pick(question, [row(target) for target in found])
     if not picked:
         ui.say(t("none_picked"))
         return 0

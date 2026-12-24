@@ -76,8 +76,8 @@ Left alone:
   chats you created (skipped so your own group is not emptied): 1
   channels (delete your own posts in Telegram itself, comments on posts are searched separately): 1
 Reactions are searched in messages from the last 90 days, older ones are not checked.
-<span id="demo-question"><span class="q">?</span><span class="b"> Select the chats to delete your messages from: </span><span id="demo-instr">(arrows move, space selects, a selects all, Enter continues)</span></span></pre>
-<div id="demo-list" class="opts" role="listbox" tabindex="0" aria-multiselectable="true" aria-label="Chats to delete your messages from" aria-activedescendant="demo-0">
+<span id="demo-question"><span class="q">?</span><span class="b"> Select the chats to delete your messages and reactions from: </span><span id="demo-instr">(arrows move, space selects, a selects all, Enter continues)</span></span></pre>
+<div id="demo-list" class="opts" role="listbox" tabindex="0" aria-multiselectable="true" aria-label="Chats to delete your messages and reactions from" aria-activedescendant="demo-0">
 <div class="opt" role="option" id="demo-0" aria-selected="false" data-messages="37" data-reactions="0"><span class="row"> <span class="ptr">»</span> <span class="lbl">○ Building neighbors: 37 messages</span></span></div>
 <div class="opt" role="option" id="demo-1" aria-selected="false" data-messages="12" data-reactions="4"><span class="row"> <span class="ptr"> </span> <span class="lbl">○ Book club: 12 messages, 4 reactions</span></span></div>
 <div class="opt" role="option" id="demo-2" aria-selected="false" data-messages="8" data-reactions="0"><span class="row"> <span class="ptr"> </span> <span class="lbl">○ Morning runs: 8 messages</span></span></div>
@@ -299,7 +299,7 @@ Left alone:
   chats you created (skipped so your own group is not emptied): 1
   channels (delete your own posts in Telegram itself, comments on posts are searched separately): 1
 Reactions are searched in messages from the last 90 days, older ones are not checked.
-<span class="q">?</span><span class="b"> Select the chats to delete your messages from: </span>(arrows move, space selects, a selects all, Enter continues)
+<span class="q">?</span><span class="b"> Select the chats to delete your messages and reactions from: </span>(arrows move, space selects, a selects all, Enter continues)
    <span class="rv">● Building neighbors: 37 messages</span>
  » <span class="rv">● Book club: 12 messages, 4 reactions</span>
    ○ Morning runs: 8 messages
@@ -417,7 +417,7 @@ You are signed out on this computer.</pre></div>
   </details>
   <details>
     <summary>How long does it take?</summary>
-    <p>It depends on how many groups you have and how far back to look for reactions. With many groups a search of 90 days takes about an hour, a year takes several hours, and without reactions it takes a few minutes. You can stop it at any time. If you run the program again within a day and choose the same ages, it goes on and does not read again what it has read. Before deleting, the program tells you roughly how many minutes it will take. It deletes messages in batches of 100 with a 4 second pause and removes reactions one by one: a thousand messages take less than a minute, a hundred reactions about seven minutes. If Telegram asks to wait, it takes longer.</p>
+    <p>It depends on how many groups you have and how far back to look for reactions. With many groups a search of 90 days takes about an hour, a year takes several hours, and without reactions it takes a few minutes. With channels it takes longer: with a couple of hundred of them, 90 days take about an hour and a half. You can stop the search at any time. If you run the program again within a day and choose the same ages, it goes on and does not read again what it has read. Before deleting, the program tells you roughly how many minutes it will take. It deletes messages in batches of 100 with a 4 second pause and removes reactions one by one: a thousand messages take less than a minute, a hundred reactions about seven minutes. If Telegram asks to wait, it takes longer.</p>
   </details>
   <details>
     <summary>Will it find my old reactions?</summary>
