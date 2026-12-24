@@ -125,6 +125,12 @@ TEXTS: dict[str, dict[str, str]] = {
     "account": {"ru": "Аккаунт: {name}", "en": "Account: {name}"},
     "which_messages": {"ru": "Какие ваши сообщения удалить?", "en": "Which of your messages to delete?"},
     "nothing_deleted": {"ru": "Ничего не удалено.", "en": "Nothing was deleted."},
+    "going_on": {
+        "ru": "Продолжаю прерванный поиск: прочитанное заново не читаю. Реакцию, поставленную на такое сообщение "
+        "после остановки, найдёт следующий поиск.",
+        "en": "Going on with the search that was cut short: what it read is not read again. A reaction put on such "
+        "a message after it stopped is found by the next search.",
+    },
     "searching": {
         "ru": "Ищу ваши сообщения в группах и комментарии к постам. Если чатов много, поиск может быть долгим. "
         "Прервать можно в любой момент (Ctrl+C): проверенное запомнится, и следующий поиск пройдёт быстрее.",

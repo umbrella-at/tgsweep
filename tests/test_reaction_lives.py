@@ -3,7 +3,8 @@
 Messages arrive in two groups, a channel and its discussion, reactions are put on messages younger than
 two weeks, and the program runs with random answers, ticks and limits; some runs break off in the middle.
 Two rules hold in every life:
-- a run that was not cut short and had no limit leaves no reaction of the ages it was asked about;
+- a run that was not cut short and had no limit leaves no reaction of the ages it was asked about, except
+  when it only finished a search cut short on the same day: then the next run finds what came in between;
 - after the last run, over all time, there are no reactions left at all, and my own channel post is there.
 """
 
@@ -68,6 +69,7 @@ async def life(seed: int, folder) -> int:
     written: dict[tuple[int, int], float] = {}  # (chat, message) -> the day it was written
     liked: set[tuple[int, int]] = set()
     day = 0.0
+    cut_on = -10.0  # the day of the last run that was cut short
 
     def carrying() -> dict[tuple[int, int], float]:
         return {(c.id, i): written[c.id, i] for c in chats for i in left(client, c)}
@@ -116,12 +118,15 @@ async def life(seed: int, folder) -> int:
             cap = rnd.choice([3, 7, 1000])
             whole = await run(retention=retention, depth=depth, posts=posts, pick=pick, cap=cap,
                               per_run=rnd.choice([1, 2, 300]))
-            if whole and pick is None and (cap == 1000 or depth in (YEAR, ALL_TIME)):
+            goes_on = day - cut_on < 1
+            if not whole:
+                cut_on = day
+            if whole and not goes_on and pick is None and (cap == 1000 or depth in (YEAR, ALL_TIME)):
                 oldest = float("inf") if depth == ALL_TIME else depth
                 missed = {k: born for k, born in carrying().items()
                           if retention < day - born < oldest and (posts or k[0] != NEWS)}
                 assert not missed, f"seed {seed}, day {day:.2f}, retention {retention}, depth {depth}: {missed}"
-    day += 0.1
+    day += 1.1
     assert await run()
     assert not carrying(), f"seed {seed}, the last run: {carrying()}"
     assert my_post in client.ids_in(news), f"seed {seed}: my own post was deleted"

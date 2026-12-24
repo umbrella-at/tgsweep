@@ -417,13 +417,13 @@ You are signed out on this computer.</pre></div>
   </details>
   <details>
     <summary>How long does it take?</summary>
-    <p>It depends on how many groups you have and how far back to look for reactions. With many groups a search of 90 days takes about an hour, a year takes several hours, and without reactions it takes a few minutes. You can stop it at any time: what is already checked is remembered, and the next search is faster. Before deleting, the program tells you roughly how many minutes it will take. It deletes messages in batches of 100 with a 4 second pause and removes reactions one by one: a thousand messages take less than a minute, a hundred reactions about seven minutes. If Telegram asks to wait, it takes longer.</p>
+    <p>It depends on how many groups you have and how far back to look for reactions. With many groups a search of 90 days takes about an hour, a year takes several hours, and without reactions it takes a few minutes. You can stop it at any time. If you run the program again within a day and choose the same ages, it goes on and does not read again what it has read. Before deleting, the program tells you roughly how many minutes it will take. It deletes messages in batches of 100 with a 4 second pause and removes reactions one by one: a thousand messages take less than a minute, a hundred reactions about seven minutes. If Telegram asks to wait, it takes longer.</p>
   </details>
   <details>
     <summary>Will it find my old reactions?</summary>
     <p>Yes, if you choose the right period: 7 days, 90 days, a year or all time. 90 days is preselected. Telegram has no search for your own reactions, so the program goes through the chats message by message, and the longer the period, the longer the search. Your own messages and comments it finds from any time.</p>
     <p>It looks for reactions on channel posts only if you say so in the second question. Your own posts it never touches. It does not look for reactions in groups you have left. Paid reactions cannot be taken back, so it does not offer them.</p>
-    <p>The next search reads only what was not read yet and the two weeks before the last check. If you put a reaction on a message older than two weeks after that message was checked, the program does not find it. To check everything again, delete the file <samp>state.json</samp> in the program's folder.</p>
+    <p>The next search reads only what was not read yet and the two weeks before the last check. If you stop a search and then go on with it, a reaction put in between on a message already read is found by the next search. If you put a reaction on a message older than two weeks after that message was checked, the program does not find it. To check everything again, delete the file <samp>state.json</samp> in the program's folder.</p>
   </details>
   <details id="left-groups">
     <summary>I left a group, and my messages are still there</summary>

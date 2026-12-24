@@ -21,7 +21,7 @@ from .home import Home, shown_path
 from .i18n import plural, t
 from .journal import Journal
 from .net import Sleep
-from .reactions import ChatReactions
+from .reactions import ChatReactions, CutSearch
 
 # (text key, retention in days); 0 means every message, today's included.
 RETENTION_CHOICES: list[tuple[str, int]] = [
@@ -246,25 +246,34 @@ async def sweep(
     switched_off = policy.searches_reactions and not answered.searches_reactions
     policy = answered
 
-    ui.say(t("searching"))
-    reaction_state = home.load_state()
+    reaction_state, cut = home.load_state()
     started = now()
+    goes_on_from = None
+    if policy.searches_reactions:  # without them this run has nothing to do with a search cut short
+        if cut is not None and cut.goes_on(started, policy.reactions_window_days, retention):
+            goes_on_from = cut.began  # stays the first start, however many times the search is cut
+            ui.say(t("going_on"))
+        else:
+            cut = CutSearch(started, policy.reactions_window_days, retention)
+    ui.say(t("searching"))
 
     def remember() -> None:
-        """A search cut short (Ctrl+C, a lost connection) keeps what it has read."""
+        """A search cut short (Ctrl+C, a lost connection) keeps what it has read, and that it was cut."""
         # A file that is busy for a moment must not end an hour of search: the next save writes everything
         # again, and after the search a file that still cannot be written is an error.
         with suppress(OSError):
-            home.save_state(reaction_state)
+            home.save_state(reaction_state, cut)
 
     try:
         plan = await cleanup.build_plan(
             client, me.id, policy, retention_days=retention, now=started, reaction_state=reaction_state,
-            save_state=remember, sleep=sleep, progress=lambda p: ui.progress(scan_line(p)),
+            goes_on_from=goes_on_from, save_state=remember, sleep=sleep, progress=lambda p: ui.progress(scan_line(p)),
         )
     finally:
         ui.progress(None)
-    home.save_state(reaction_state)
+    if policy.searches_reactions:
+        cut = None  # this search has come to its end
+    home.save_state(reaction_state, cut)
     ui.say(t("search_took", duration=duration(plan.stats.seconds), chats=plural(plan.stats.chats, "chat")))
     _say_skipped(ui, plan)
     if policy.searches_reactions:
@@ -282,7 +291,7 @@ async def sweep(
 
     return await _pick_and_delete(
         client, ui, home, plan, found, policy, me_id=me.id, reaction_state=reaction_state,
-        save_state=lambda: home.save_state(reaction_state), sleep=sleep, stopper=stopper,
+        save_state=lambda: home.save_state(reaction_state, cut), sleep=sleep, stopper=stopper,
     )
 
 

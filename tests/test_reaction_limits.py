@@ -112,7 +112,7 @@ async def test_a_gap_after_a_long_break_is_not_taken_for_read():
     assert found(await search(client, state, reactions_window_days=365)) == liked
 
 
-async def test_a_search_for_older_messages_does_not_move_the_check_back():
+async def test_a_search_for_older_messages_changes_nothing_in_what_is_known_of_the_others():
     client, state = FakeClient(), {}
     add(client, client.add_channel(100, "G"), 40, 10, 1)
     await search(client, state)

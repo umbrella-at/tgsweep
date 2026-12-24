@@ -13,7 +13,7 @@ from . import i18n
 from .errors import ConfigError
 from .files import DIR_MODE, secure_file, write_private
 from .i18n import t
-from .reactions import ChatReactions
+from .reactions import ChatReactions, CutSearch
 
 APP = "tgsweep"
 HOME_ENV = "TGSWEEP_HOME"
@@ -102,23 +102,28 @@ class Home:
 
     # --- what the reaction search knows about each chat, so the next one does not read the same again ---
 
-    def load_state(self) -> dict[str, ChatReactions]:
-        """A missing, older or broken file only costs a longer search."""
+    def load_state(self) -> tuple[dict[str, ChatReactions], CutSearch | None]:
+        """The chats, and the search that was cut short, if any. A missing, older or broken file only costs
+        a longer search."""
         try:
             data = json.loads(self.state_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {}
+            return {}, None
         if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
-            return {}
+            return {}, None
         chats = data.get("reactions")
         if not isinstance(chats, dict):
-            return {}
+            return {}, None
         known = {chat: ChatReactions.from_json(saved) for chat, saved in chats.items()}
-        return {chat: reactions for chat, reactions in known.items() if reactions is not None}
+        return (
+            {chat: reactions for chat, reactions in known.items() if reactions is not None},
+            CutSearch.from_json(data.get("cut")),
+        )
 
-    def save_state(self, state: dict[str, ChatReactions]) -> None:
+    def save_state(self, state: dict[str, ChatReactions], cut: CutSearch | None = None) -> None:
         write_private(self.state_file, json.dumps({
             "version": STATE_VERSION,
+            "cut": cut.as_json() if cut else None,
             "reactions": {chat: known.as_json() for chat, known in state.items()},
         }))
 

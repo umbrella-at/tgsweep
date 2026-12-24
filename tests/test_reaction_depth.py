@@ -245,9 +245,9 @@ async def test_at_the_limit_the_oldest_messages_are_left_for_the_next_search(lap
     assert ("За один поиск читаю в чате до 100 новых сообщений. Здесь их больше, реакции проверены только с даты:\n"
             "  Busy: ") in ui.text
     assert "Следующий поиск продолжит с более старых сообщений." in ui.text
-    await run(client, laptop, day=0.1, reactions_scan_cap=100)
+    await run(client, laptop, reactions_scan_cap=100)
     assert left(client, chat) == list(range(1, 51))
-    ui = await run(client, laptop, day=0.2, reactions_scan_cap=100)
+    ui = await run(client, laptop, reactions_scan_cap=100)
     assert left(client, chat) == [] and "За один поиск" not in ui.text
 
 

@@ -276,6 +276,7 @@ async def build_plan(
     retention_days: int,
     now: datetime,
     reaction_state: dict[str, ChatReactions],
+    goes_on_from: datetime | None = None,
     save_state: Callable[[], None] = lambda: None,
     sleep: Sleep = asyncio.sleep,
     progress: Callable[[ScanProgress], None] | None = None,
@@ -284,7 +285,8 @@ async def build_plan(
     """progress gets a ScanProgress on every step of the search; the plan carries ScanStats.
 
     reaction_state follows the reaction search, and save_state runs whenever it has something new, also
-    inside a long chat: a search cut short keeps what it has read.
+    inside a long chat: a search cut short keeps what it has read. goes_on_from is when such a search began,
+    if this one finishes it: chats it went through are not read again.
     """
     cutoff = now - timedelta(days=retention_days)
     window_start = now - timedelta(days=policy.reactions_window_days) if policy.reactions_window_days else None
@@ -391,6 +393,7 @@ async def build_plan(
                 recheck=timedelta(days=policy.reactions_recheck_days),
                 cap=policy.scan_cap,
                 save_every=policy.reactions_save_every,
+                goes_on_from=goes_on_from,
                 save=keep,
                 sleep=waited,
                 on_read=on_scanned,

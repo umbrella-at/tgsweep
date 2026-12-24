@@ -152,6 +152,7 @@ Telegram has no search for your own reactions, so tgsweep reads the chats messag
 - You choose how far back to look on every run: 7 days, 90 days (the default), a year or all time. There is no 7 days option when you delete only messages older than 7 or 30 days. With many groups 90 days take about an hour, a year takes several hours.
 - It looks in the groups you are in and in the channel discussions where your comments were found. Channel posts are searched only if you answer Yes to the question about channels, the default is No. Whatever you answer, tgsweep does not touch your own posts. It skips the channels and groups you created. Reactions in groups you have left are not searched.
 - A chat is read from new messages to old ones. The next search reads only what was not read yet and the 14 days before the last check, and offers the reactions found earlier and not removed right away.
+- A search cut short goes on if you run tgsweep again within a day and choose the same ages: what it has read is not read again. A reaction put between the two runs on a message already read is found by the next search.
 - A reaction you put on a message older than two weeks after that message was checked is not found. To check everything again, delete `state.json` in the program's folder.
 - A search of 7 or 90 days reads up to 20,000 new messages in a chat. If there are more, tgsweep names the chat and the date from which reactions are checked, and the next search goes on with older messages. A year and all time have no such limit.
 - Paid reactions cannot be removed: Telegram does not give Stars back. So tgsweep does not offer them.
@@ -166,7 +167,7 @@ None of this applies to messages and comments: Telegram's own search finds those
 | Windows | `%LOCALAPPDATA%\tgsweep` |
 | Linux | `~/.local/share/tgsweep` |
 
-It holds the session file (`tgsweep.session`), the api_id and api_hash (`credentials.json`), `settings.json` with the chosen language if you changed it, `state.json`, which records which messages of each chat are already read, when the chat was checked, and on which messages your reactions were found but not removed yet (chat and message numbers and dates, no titles or texts), and the deletion log `logs/actions.jsonl`: chat and message numbers, no texts. You can set another folder with the `TGSWEEP_HOME` variable.
+It holds the session file (`tgsweep.session`), the api_id and api_hash (`credentials.json`), `settings.json` with the chosen language if you changed it, `state.json`, which records which messages of each chat are already read, when the chat was checked, and on which messages your reactions were found but not removed yet (chat and message numbers and dates, no titles or texts), and after a search cut short also when it began and the ages you chose, and the deletion log `logs/actions.jsonl`: chat and message numbers, no texts. You can set another folder with the `TGSWEEP_HOME` variable.
 
 ## Uninstall
 

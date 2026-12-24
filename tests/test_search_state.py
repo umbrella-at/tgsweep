@@ -5,13 +5,16 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from telethon.tl import functions
 
 from fake import ME, NOW, FakeClient
 from test_laptop import ScriptedUI, no_sleep
-from test_reaction_limits import add, discussion, mine_on, react, search
+from test_reaction_depth import NONE, Answers, cut_after
+from test_reaction_limits import RECHECKED, add, ago, discussion, mine_on, react, search
 from tgsweep.app import sweep
 from tgsweep.cleanup import Policy
 from tgsweep.home import Home
+from tgsweep.i18n import set_lang
 
 pytestmark = pytest.mark.anyio
 
@@ -55,7 +58,7 @@ async def test_a_chat_that_lags_behind_is_not_read_again(laptop):
     await run(client, laptop, reactions_scan_cap=100)
     seen = reads(client)
     await run(client, laptop, day=1, reactions_scan_cap=100)
-    # Nothing the last check read was fresh, so only messages before that part are read. One message shows
+    # Nothing the last search read was fresh, so only messages before that part are read. One message shows
     # where the part begins, and one over the cap may be given out before the search stops.
     assert [i for _, i in seen][1:101] == ids[300:400][::-1]
     assert len(seen) <= 102
@@ -153,3 +156,108 @@ async def test_a_cut_search_brings_the_next_one_back_to_a_reaction_in_a_discussi
         client.chat_of(group).messages.pop(i)
     await run(client, laptop, day=1)
     assert not mine_on(client, group, liked)
+
+
+# --- going on with a search cut short ------------------------------------------------
+
+GOING_ON = {
+    "ru": "Продолжаю прерванный поиск: прочитанное заново не читаю. Реакцию, поставленную на такое сообщение после "
+    "остановки, найдёт следующий поиск.",
+    "en": "Going on with the search that was cut short: what it read is not read again. A reaction put on such a "
+    "message after it stopped is found by the next search.",
+}
+SEARCHING = {"ru": "Ищу ваши сообщения", "en": "Looking for your messages"}
+
+
+async def cut_search(client, home, after: int, *, day=0.0, **policy) -> None:
+    """A run stopped with Ctrl+C after so many messages of the reaction search."""
+    mend = cut_after(client, after)
+    with pytest.raises(KeyboardInterrupt):
+        await run(client, home, day=day, **policy)
+    mend()
+
+
+def two_groups() -> tuple[FakeClient, list, list[list[int]]]:
+    client = FakeClient()
+    chats = [client.add_channel(100 + n, f"G{n}") for n in range(2)]
+    return client, chats, [add(client, chat, *range(20, 0, -1)) for chat in chats]
+
+
+@pytest.mark.parametrize("lang", ["ru", "en"])
+async def test_the_search_that_goes_on_says_so_before_it_starts(laptop, lang):
+    set_lang(lang)
+    client, _, _ = two_groups()
+    await cut_search(client, laptop, 30)
+    lines = (await run(client, laptop, day=0.5)).text.splitlines()
+    assert lines[lines.index(GOING_ON[lang]) + 1].startswith(SEARCHING[lang])
+    assert GOING_ON[lang] not in (await run(client, laptop, day=0.6)).text
+
+
+async def test_the_day_is_counted_from_the_first_start(laptop):
+    client, _, _ = two_groups()
+    await cut_search(client, laptop, 25)
+    await cut_search(client, laptop, 5, day=0.6, reactions_save_every=1)
+    assert laptop.load_state()[1].began == NOW
+    assert GOING_ON["ru"] not in (await run(client, laptop, day=1.2)).text
+
+
+async def test_a_clock_set_back_starts_a_search_of_its_own(laptop):
+    client, _, _ = two_groups()
+    await cut_search(client, laptop, 25)
+    assert GOING_ON["ru"] not in (await run(client, laptop, day=-0.5)).text
+
+
+async def test_reactions_found_before_the_cut_are_checked_and_offered(laptop):
+    client, chats, ids = two_groups()
+    for msg_id in ids[0][:2]:
+        react(client, chats[0], msg_id)
+    await cut_search(client, laptop, 25)
+    client.chat_of(chats[0]).messages[ids[0][1]].reactions = None  # taken back in Telegram meanwhile
+    seen = reads(client)
+    ui = await run(client, laptop, day=0.1, pick=lambda rows: [])
+    assert ui.rows == ["G0: 1 реакция"] and {chat for chat, _ in seen} == {101}
+    assert laptop.load_state()[0][str(-1000000000100)].found == {ids[0][0]}
+
+
+async def test_only_an_earlier_search_counts_as_a_check_of_the_chat(laptop):
+    """The part read before the cut is this very search, and nothing of it is read again."""
+    client, chats, _ = two_groups()
+    await cut_search(client, laptop, 25, reactions_save_every=1)
+    assert RECHECKED not in (await run(client, laptop, day=0.1)).text
+    await cut_search(client, laptop, 5, day=2)
+    assert RECHECKED in (await run(client, laptop, day=2.1)).text
+
+
+async def test_the_limit_of_a_chat_finished_before_the_cut_is_named_with_its_date(laptop):
+    client = FakeClient()
+    busy, last = client.add_channel(100, "Busy"), client.add_channel(101, "Last")
+    add(client, busy, *(60 - n / 10 for n in range(300)))
+    add(client, last, 5, 4)
+    await cut_search(client, laptop, 102, reactions_scan_cap=100)
+    seen = reads(client)
+    ui = await run(client, laptop, day=0.1, reactions_scan_cap=100)
+    assert {chat for chat, _ in seen} == {101}
+    date = ago(days=60 - 200 / 10)  # the oldest of the hundred that were read
+    assert f"\n  Busy: {date:%d.%m.%Y}\n" in ui.text
+
+
+async def test_a_run_without_reactions_deletes_and_the_cut_search_still_goes_on(laptop):
+    client, chats, _ = two_groups()
+    await cut_search(client, laptop, 30)
+    mine = client.add_message(chats[0], ME, "mine", date=NOW).id
+    ui = Answers(depth=NONE)
+    assert await sweep(client, ui, laptop, now=lambda: NOW + timedelta(days=0.1), sleep=no_sleep) == 0
+    assert mine not in client.ids_in(chats[0]) and GOING_ON["ru"] not in ui.text
+    assert GOING_ON["ru"] in (await run(client, laptop, day=0.2)).text
+
+
+async def test_a_deletion_cut_short_is_not_a_search_cut_short(laptop):
+    client, chats, ids = two_groups()
+    react(client, chats[0], ids[0][0])
+
+    client.request_errors[functions.messages.SendReactionRequest] = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        await run(client, laptop)
+    client.request_errors.clear()
+    ui = await run(client, laptop, day=0.1)
+    assert ui.rows == ["G0: 1 реакция"] and GOING_ON["ru"] not in ui.text

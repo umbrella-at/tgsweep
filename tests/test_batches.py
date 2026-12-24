@@ -158,7 +158,7 @@ async def test_reaction_stop_keeps_the_rest_among_the_found_ones(sleeper):
 
     rest = await run(client, plan, outcome.remaining, policy, sleeper, state)
     assert rest.report.reactions == 3
-    assert state == {str(FIRST): ChatReactions(read=[(reacted[0], reacted[-1])], checked_on=NOW)}
+    assert state == {str(FIRST): ChatReactions(fresh=[(reacted[0], reacted[-1], NOW)], searched_on=NOW)}
 
 
 async def test_waits_show_in_progress_and_pauses_do_not(sleeper):
@@ -253,8 +253,8 @@ async def test_every_chat_is_remembered_and_the_next_search_skips_read_history()
     first = await plan_for(client, Policy(), state)
     assert first.stats.history_read == 5
     assert state == {
-        str(FIRST): ChatReactions(read=[(1, 1)], checked_on=NOW, found={reacted}),
-        str(SECOND): ChatReactions(read=[(1, 4)], checked_on=NOW),
+        str(FIRST): ChatReactions(read=[(1, 1)], found={reacted}, searched_on=NOW),
+        str(SECOND): ChatReactions(read=[(1, 2)], fresh=[(3, 4, NOW)], searched_on=NOW),
     }
 
     again = await plan_for(client, Policy(), state)

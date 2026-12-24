@@ -9,6 +9,7 @@ All notable changes to tgsweep are listed here. The format follows [Keep a Chang
 - tgsweep asks how far back to look for your reactions: 7 days, 90 days, a year, all time, or not at all. 90 days stays the default. There is no 7 days option when you delete only messages older than 7 or 30 days.
 - Reactions on channel posts. tgsweep asks whether to look for them, and the default is no. Your own posts are neither searched nor deleted, and channels you created are skipped. A channel that Telegram refuses to show does not stop the search.
 - The search is saved inside a long chat too, every 5,000 messages. Before, a search cut short in the middle of a chat read that chat from the start again.
+- A search cut short goes on. Run tgsweep again within a day and choose the same ages: what the search has read is not read again. A reaction put in between on a message already read is found by the next search.
 
 ### Changed
 

@@ -2,7 +2,7 @@
 
 Telegram cannot search for my reactions, so the history itself is read, from new messages to old ones.
 What was read is remembered as stretches of message numbers, and the next search jumps over them. A reaction
-can be put later on a message already read, so messages that were fresh at the last check are read again.
+can be put later on a message already read, so what was read while it was fresh is kept apart and read again.
 Reactions found and not removed yet are remembered too: the next search offers them without reading the
 history again.
 """
@@ -21,60 +21,117 @@ from .net import flood_retry
 
 Sleep = Callable[[float], Awaitable[None]]
 REQUEST_CHUNK = 100  # messages in one request by number
+GOES_ON_WITHIN = timedelta(days=1)  # a search cut short longer ago than this is not gone on with
+
+
+def _merged(stretches: list[tuple]) -> list[tuple]:
+    """In order, those that touch as one. What stands after the two numbers must be the same in both."""
+    merged: list[tuple] = []
+    for lo, hi, *on in sorted(stretches):
+        if merged and lo <= merged[-1][1] + 1 and list(merged[-1][2:]) == on:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi), *on)
+        else:
+            merged.append((lo, hi, *on))
+    return merged
 
 
 @dataclass
 class ChatReactions:
-    """What the searches so far know about one chat. Numbers and dates only: this is what state.json holds.
+    """What the searches so far know about one chat. Numbers and dates only: this is what state.json holds."""
 
-    checked_on: every message in `read` that was older than the days of re-reading on this date has been
-    looked at for the last time. The younger ones are read again by the next search.
-    """
-
-    read: list[tuple[int, int]] = field(default_factory=list)  # first and last message of each stretch, in order
-    checked_on: datetime | None = None  # None: nothing was read yet
+    read: list[tuple[int, int]] = field(default_factory=list)  # first and last message of what is never read again
+    # Read while the messages were younger than the days of re-reading, and the date of that search: due once more.
+    fresh: list[tuple[int, int, datetime]] = field(default_factory=list)
     found: set[int] = field(default_factory=set)  # messages with my reaction, not removed yet
+    searched_on: datetime | None = None  # the last search that went through this chat to its end
+    capped_at: datetime | None = None  # where the limit stopped that search, None when it did not
 
-    def add_read(self, first: int, last: int) -> None:
-        """Stretches that touch become one."""
-        merged: list[tuple[int, int]] = []
-        for lo, hi in sorted([*self.read, (first, last)]):
-            if merged and lo <= merged[-1][1] + 1:
-                merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
-            else:
-                merged.append((lo, hi))
-        self.read = merged
+    def remember(self, first: int, last: int, on: datetime | None) -> None:
+        """Messages first to last are read: for good, or with a date as fresh ones. An earlier date gives way."""
+        around = [[(lo, min(hi, first - 1), was), (max(lo, last + 1), hi, was)] for lo, hi, was in self.fresh]
+        self.fresh = [(lo, hi, was) for sides in around for lo, hi, was in sides if lo <= hi]
+        if on is None:
+            self.read = _merged([*self.read, (first, last)])
+        else:
+            self.fresh = _merged([*self.fresh, (first, last, on)])
 
-    def start_of_read(self, msg_id: int) -> int | None:
-        """The first message of the stretch this message is in, None when it was not read yet."""
-        return next((lo for lo, hi in self.read if lo <= msg_id <= hi), None)
+    def not_due(self, msg_id: int, since: datetime | None) -> tuple[int, datetime | None] | None:
+        """The stretch with this message, when it is to be jumped over: its first message and its date, if any.
+
+        That is what was read for good and, with `since`, also the fresh ones read since then.
+        """
+        for lo, hi in self.read:
+            if lo <= msg_id <= hi:
+                return lo, None
+        for lo, hi, on in self.fresh:
+            if lo <= msg_id <= hi and since is not None and on >= since:
+                return lo, on
+        return None
+
+    def is_fresh(self, msg_id: int) -> bool:
+        return any(lo <= msg_id <= hi for lo, hi, _ in self.fresh)
 
     def as_json(self) -> dict[str, Any]:
         return {
             "read": [list(stretch) for stretch in self.read],
-            "checked": self.checked_on.isoformat() if self.checked_on else None,
+            "fresh": [[lo, hi, on.isoformat()] for lo, hi, on in self.fresh],
             "found": sorted(self.found),
+            "searched": _text(self.searched_on),
+            "capped": _text(self.capped_at),
         }
 
     @classmethod
     def from_json(cls, data: Any) -> ChatReactions | None:
         """None for anything as_json did not write: the chat is then searched like a new one."""
         try:
-            stretches = [(lo, hi) for lo, hi in data["read"]]
+            read = [(lo, hi) for lo, hi in data["read"]]
+            fresh = [(lo, hi, moment(on)) for lo, hi, on in data["fresh"]]
             found = set(data["found"])
-            checked_on = None if data["checked"] is None else datetime.fromisoformat(data["checked"])
+            searched_on, capped_at = (None if data[key] is None else moment(data[key]) for key in ("searched", "capped"))
         except (KeyError, TypeError, ValueError):
             return None
+        stretches = [stretch[:2] for stretch in [*read, *fresh]]
         if any(type(n) is not int for n in [*found, *(n for stretch in stretches for n in stretch)]):
             return None
-        if checked_on is None and stretches or checked_on is not None and checked_on.tzinfo is None:
+        if any(lo > hi for lo, hi in stretches):
             return None
-        known = cls(checked_on=checked_on, found=found)
-        for lo, hi in stretches:
-            if lo > hi:
-                return None
-            known.add_read(lo, hi)
-        return known
+        return cls(_merged(read), _merged(fresh), found, searched_on, capped_at)
+
+
+def moment(text: str) -> datetime:
+    """A date as it stands in state.json. ValueError without a time zone: it could not be compared."""
+    date = datetime.fromisoformat(text)
+    if date.tzinfo is None:
+        raise ValueError(text)
+    return date
+
+
+def _text(date: datetime | None) -> str | None:
+    return None if date is None else date.isoformat()
+
+
+@dataclass(frozen=True)
+class CutSearch:
+    """A search that has not come to its end: when it began and what it was asked for."""
+
+    began: datetime
+    depth: int  # Policy.reactions_window_days
+    retention: int
+
+    def goes_on(self, now: datetime, depth: int, retention: int) -> bool:
+        """A search for the same within a day does not read again what this one has read."""
+        return timedelta(0) <= now - self.began < GOES_ON_WITHIN and (depth, retention) == (self.depth, self.retention)
+
+    def as_json(self) -> dict[str, Any]:
+        return {"began": self.began.isoformat(), "depth": self.depth, "retention": self.retention}
+
+    @classmethod
+    def from_json(cls, data: Any) -> CutSearch | None:
+        """None for anything as_json did not write: the next search is then one of its own."""
+        try:
+            return cls(moment(data["began"]), data["depth"], data["retention"])
+        except (KeyError, TypeError, ValueError):
+            return None
 
 
 @dataclass
@@ -138,6 +195,7 @@ async def scan_reactions(
     recheck: timedelta,
     cap: int | None,
     save_every: int,
+    goes_on_from: datetime | None = None,
     save: Callable[[], None] = lambda: None,
     sleep: Sleep = asyncio.sleep,
     max_retries: int = 10,
@@ -145,38 +203,52 @@ async def scan_reactions(
 ) -> ReactionScan:
     """Find messages older than cutoff, and not older than window_start (None: of any age), with my reaction.
 
-    Reads what `known` does not have as read, and again what was at most `recheck` old at its last check.
-    The rest is jumped over. `cap` limits the messages read for the first time. `known` changes on the way:
-    after every `save_every` messages the part read is added to it and `save` is called, so a search cut
-    short goes on from there. A FloodWait goes on from the last message handled.
+    Reads what `known` does not have as read for good. A message younger than `recheck` is remembered as
+    fresh, so a later search reads it once more. `cap` limits the messages read, except for the fresh ones
+    that are still that young. `goes_on_from` is the start of the search cut short that this one finishes:
+    what was read since then is not read again. `known` changes on the way: after every `save_every`
+    messages the part read is added to it and `save` is called, so a search cut short goes on from there.
+    A FloodWait goes on from the last message handled.
     """
-    resumed = bool(known.read)
-    # Not later than cutoff + recheck: messages fresher than cutoff are not read now, and with a later
-    # date the next search would take them for checked.
-    checked_now = min(now, cutoff + recheck)
-    if known.checked_on is None:
-        known.checked_on = checked_now
-    settled = known.checked_on - recheck  # what was read and is older than this is not read again
-    fresh: set[int] = set()  # found by this search
+    if goes_on_from is None:
+        resumed = bool(known.read or known.fresh)
+    else:  # the part read before the cut is no earlier check of the chat
+        resumed = known.searched_on is not None
+        if resumed and known.searched_on >= goes_on_from:
+            ids = await _found_earlier(client, entity, known, known.found, cutoff, window_start, sleep=sleep)
+            save()
+            return ReactionScan(sorted(ids), False, known.capped_at)
+    settled = now - recheck  # what is older than this is read for the last time
+    fresh_found: set[int] = set()  # found by this search
     mine: list[int] = []  # the same, but only since the last save
     short: list[int] = []
-    top: int | None = None  # the newest message of the part not saved yet
+    stretches: list[tuple[int, int, datetime | None]] = []  # read since the last save, newest first
     last: int | None = None  # the last message handled, or the start of the stretch jumped over
     last_date: datetime | None = None
-    ended_at: datetime | None = None  # date of the first message left unread, None at the end of the history
     capped_at: datetime | None = None
     read = new = part = attempt = 0
 
+    def handled(msg_id: int, first: int, on: datetime | None) -> None:
+        """Everything from the last message handled down to `first` is done; no message stands above msg_id."""
+        nonlocal last
+        top = msg_id if last is None else last - 1
+        if stretches and stretches[-1][0] == last and stretches[-1][2] == on:
+            stretches[-1] = (first, stretches[-1][1], on)
+        else:
+            stretches.append((first, top, on))
+        last = first
+
     async def keep_part() -> None:
-        nonlocal top, part
+        nonlocal part
         found = {*mine, *await _mine_among(client, entity, short, sleep=sleep)}
-        fresh.update(found)
+        fresh_found.update(found)
         known.found |= found
-        if last is not None:
-            known.add_read(last, top)
+        for first, top, on in stretches:
+            known.remember(first, top, on)
         mine.clear()
         short.clear()
-        top, part = last, 0  # the next part starts where this one ended, so the two stretches touch
+        stretches.clear()
+        part = 0
 
     while True:
         go_on = False  # the walk was left on purpose and starts again after `last`
@@ -188,19 +260,21 @@ async def scan_reactions(
                 if msg.date >= cutoff:
                     continue
                 if window_start is not None and msg.date < window_start:
-                    ended_at = msg.date
                     break
-                start = known.start_of_read(msg.id)
-                if start is not None and msg.date < settled:
-                    top, last, last_date = start if top is None else top, start, None
+                jump = known.not_due(msg.id, goes_on_from)
+                if jump is not None:
+                    handled(msg.id, *jump)
+                    last_date = None
                     go_on = True
                     break
-                if start is None:
+                still_fresh = msg.date >= settled
+                if not (still_fresh and known.is_fresh(msg.id)):
                     if cap is not None and new >= cap:
-                        ended_at, capped_at = msg.date, last_date or msg.date
+                        capped_at = last_date or msg.date
                         break
                     new += 1
-                top, last, last_date = msg.id if top is None else top, msg.id, msg.date
+                handled(msg.id, msg.id, now if still_fresh else None)
+                last_date = msg.date
                 reactions = getattr(msg, "reactions", None)
                 if has_my_reaction(reactions):
                     mine.append(msg.id)
@@ -225,17 +299,17 @@ async def scan_reactions(
             await keep_part()
             save()
     await keep_part()
-    # The date moves only when everything that waited for another look got it. Otherwise (the window or the
-    # cap came first) a later date would leave the rest of it out of the next search.
-    if ended_at is None or ended_at < settled:
-        known.checked_on = max(known.checked_on, checked_now)
+    known.searched_on, known.capped_at = now, capped_at
     save()
+    earlier = await _found_earlier(client, entity, known, known.found - fresh_found, cutoff, window_start, sleep=sleep)
+    save()
+    return ReactionScan(sorted(fresh_found | earlier), resumed, capped_at)
 
-    ids = set(fresh)
-    earlier = sorted(known.found - fresh)
-    if earlier:  # the reaction may be gone by now, and so may the message
-        there = await _still_there(client, entity, earlier, sleep=sleep)
-        known.found -= set(earlier) - set(there)
-        ids |= {i for i, date in there.items() if date < cutoff and (window_start is None or date >= window_start)}
-        save()
-    return ReactionScan(sorted(ids), resumed, capped_at)
+
+async def _found_earlier(
+    client, entity, known: ChatReactions, ids: set[int], cutoff: datetime, window_start: datetime | None, *, sleep: Sleep
+) -> set[int]:
+    """Those of the chosen age among reactions found before. One that is gone by now, or its message, is forgotten."""
+    there = await _still_there(client, entity, sorted(ids), sleep=sleep)
+    known.found -= ids - there.keys()
+    return {i for i, date in there.items() if date < cutoff and (window_start is None or date >= window_start)}

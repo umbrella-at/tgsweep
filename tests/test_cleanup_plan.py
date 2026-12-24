@@ -171,7 +171,7 @@ async def test_live_scenario_offline(sleeper):
         assert rc.chosen_order is None
     search_mine = [m async for m in client.iter_messages(group, from_user="me")]
     assert search_mine == []
-    assert state[str(-1000000000100)] == ChatReactions(read=[(1, 40)], checked_on=NOW)
+    assert state[str(-1000000000100)] == ChatReactions(fresh=[(1, 40, NOW)], searched_on=NOW)
 
 
 async def test_reaction_scan_is_incremental(sleeper):
@@ -184,13 +184,13 @@ async def test_reaction_scan_is_incremental(sleeper):
     plan = await plan_for(client, Policy(), state=state)
     await apply_plan(client, plan, me_id=ME, journal=Journal(None), reaction_state=state, sleep=sleeper)
     assert plan.stats.history_read == 51
-    assert state[str(-1000000000100)] == ChatReactions(read=[(1, first.id)], checked_on=NOW)
+    assert state[str(-1000000000100)] == ChatReactions([(1, 50)], [(first.id, first.id, NOW)], set(), NOW)
 
     later = client.add_message(group, SECOND, "y", date=OLD + timedelta(hours=1), my_reaction=True)
     client.calls.clear()
     plan2 = await plan_for(client, Policy(), state=state)
     assert plan2.targets[0].reaction_ids == [later.id]
-    assert plan2.stats.history_read == 2  # the new message and the one still fresh at the last check
+    assert plan2.stats.history_read == 2  # the new message and the one that was fresh at the last search
     walks = [c["offset_id"] for name, c in client.calls if name == "iter_messages" and c["from_user"] is None]
     assert walks == [0, 1]  # from the newest message, then one jump over all the older ones
 

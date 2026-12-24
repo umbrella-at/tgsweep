@@ -286,9 +286,9 @@ async def test_reactions_are_removed_and_what_was_read_is_saved(laptop):
     await run_sweep(client, ui, laptop)
     assert "снято реакций: 1" in ui.text
     state = json.loads(laptop.state_file.read_text())
-    assert state == {"version": 4, "reactions": {
-        "-1000000000100": {"read": [[liked.id, liked.id]], "checked": NOW.isoformat(), "found": []},
-    }}
+    assert state == {"version": 4, "cut": None, "reactions": {"-1000000000100": {
+        "read": [], "fresh": [[liked.id, liked.id, NOW.isoformat()]], "found": [], "searched": NOW.isoformat(), "capped": None,
+    }}}
     assert_mode(laptop.state_file, 0o600)
 
 

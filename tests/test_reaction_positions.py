@@ -18,7 +18,7 @@ from tgsweep.cleanup import Plan, Policy, Target, apply_in_batches, build_plan
 from tgsweep.home import Home
 from tgsweep.i18n import set_lang
 from tgsweep.journal import Journal
-from tgsweep.reactions import ChatReactions
+from tgsweep.reactions import ChatReactions, CutSearch
 
 pytestmark = pytest.mark.anyio
 
@@ -82,64 +82,98 @@ async def test_a_message_between_two_read_parts_is_found_when_those_are_gone():
 def test_stretches_that_touch_become_one():
     known = ChatReactions()
     for first, last in [(10, 20), (30, 40), (21, 25), (1, 1), (27, 29), (15, 22)]:
-        known.add_read(first, last)
+        known.remember(first, last, None)
     assert known.read == [(1, 1), (10, 25), (27, 40)]
-    assert [known.start_of_read(n) for n in (1, 2, 9, 10, 25, 26, 27, 40, 41)] == [1, None, None, 10, 10, None, 27, 27, None]
+    starts = [known.not_due(n, None) for n in (1, 2, 9, 10, 25, 26, 27, 40, 41)]
+    assert starts == [(1, None), None, None, (10, None), (10, None), None, (27, None), (27, None), None]
 
 
-async def test_the_reread_days_come_from_the_policy():
+def test_fresh_stretches_become_one_only_with_the_same_date():
+    known, before = ChatReactions(), ago(days=1)
+    for first, last, on in [(1, 10, before), (11, 20, before), (21, 30, NOW)]:
+        known.remember(first, last, on)
+    assert known.fresh == [(1, 20, before), (21, 30, NOW)] and known.read == []
+    # The new date stands only where the messages were read again, and what was read for good is fresh no more.
+    known.remember(15, 22, NOW)
+    known.remember(4, 6, None)
+    assert known.fresh == [(1, 3, before), (7, 14, before), (15, 30, NOW)] and known.read == [(4, 6)]
+    assert [known.is_fresh(n) for n in (3, 4, 6, 7, 30, 31)] == [True, False, False, True, True, False]
+    # Fresh ones are due again, unless this search goes on with the one that read them.
+    assert [known.not_due(n, None) for n in (2, 5, 20)] == [None, (4, None), None]
+    assert [known.not_due(n, NOW) for n in (2, 5, 20)] == [None, (4, None), (15, NOW)]
+
+
+@pytest.mark.parametrize("days", [0, 3])
+async def test_the_reread_days_come_from_the_policy(days):
     client, state = FakeClient(), {}
     add(client, client.add_channel(100, "G"), *range(30, 0, -1))
-    await search(client, state)
-    assert [(await search(client, state, reactions_recheck_days=days)).stats.history_read for days in (0, 3)] == [0, 3]
+    costs = [(await search(client, state, reactions_recheck_days=days)).stats.history_read for _ in range(2)]
+    assert costs == [30, days]
     with pytest.raises(ValueError):
         Policy(reactions_recheck_days=-1)
 
 
-KNOWN = ChatReactions(read=[(1, 5), (8, 9)], checked_on=NOW, found={8, 3})
+KNOWN = ChatReactions([(1, 5), (8, 9)], [(10, 12, ago(days=3)), (13, 20, NOW)], {8, 3}, NOW, ago(days=60))
+CUT = CutSearch(NOW, 90, 7)
 
 
 def test_the_state_file_gives_back_what_was_saved(laptop):
-    laptop.save_state({"-1": KNOWN, "-2": ChatReactions()})
-    assert laptop.load_state() == {"-1": KNOWN, "-2": ChatReactions()}
+    laptop.save_state({"-1": KNOWN, "-2": ChatReactions()}, CUT)
+    assert laptop.load_state() == ({"-1": KNOWN, "-2": ChatReactions()}, CUT)
+    laptop.save_state({"-1": KNOWN})
+    assert laptop.load_state() == ({"-1": KNOWN}, None)
 
 
 @pytest.mark.parametrize("content", ['{"version": 5, "reactions": {}}', '["version", 4]', "{broken", '{"version": 4, "reactions": []}'])
 def test_a_state_file_this_version_did_not_write_means_nothing_is_known(laptop, content):
-    laptop.save_state({"-1": KNOWN})
+    laptop.save_state({"-1": KNOWN}, CUT)
     laptop.state_file.write_text(content, encoding="utf-8")
-    assert laptop.load_state() == {}
+    assert laptop.load_state() == ({}, None)
+
+
+DATES = ["yesterday", 7, "2026-11-13T12:00:00"]  # the last one has no time zone
 
 
 @pytest.mark.parametrize("broken", [
-    {"checked": None}, {"checked": "yesterday"}, {"checked": 7}, {"checked": "2026-11-13T12:00:00"},
+    *({"searched": date} for date in DATES), *({"capped": date} for date in DATES),
     {"read": [[1]]}, {"read": [[5, 1]]}, {"read": [["1", "5"]]}, {"read": None}, {"found": ["3"]}, {"found": 3}, {"found": [[3]]},
+    *({"fresh": [[10, 12, date]]} for date in DATES), {"fresh": [[10, 12]]}, {"fresh": [[12, 10, NOW.isoformat()]]}, {"fresh": None},
 ], ids=str)
 def test_a_chat_with_broken_data_is_searched_like_a_new_one_and_the_others_are_not(laptop, broken):
     good = KNOWN.as_json()
-    laptop.state_file.write_text(json.dumps({"version": 4, "reactions": {"-1": {**good, **broken}, "-2": good, "-3": 5}}))
-    assert laptop.load_state() == {"-2": KNOWN}
+    # -4 is what the first build of version 4 wrote: it did not keep the fresh messages apart.
+    chats = {"-1": {**good, **broken}, "-2": good, "-3": 5, "-4": {"read": [[1, 5]], "checked": NOW.isoformat(), "found": []}}
+    laptop.state_file.write_text(json.dumps({"version": 4, "cut": CUT.as_json(), "reactions": chats}))
+    assert laptop.load_state() == ({"-2": KNOWN}, CUT)
 
 
-async def test_the_date_of_the_check_moves_when_nothing_new_came():
+@pytest.mark.parametrize("cut", [
+    5, [], {}, {"began": NOW.isoformat(), "depth": 90}, *({"began": date, "depth": 90, "retention": 7} for date in DATES),
+], ids=str)
+def test_a_broken_mark_of_a_cut_search_leaves_the_chats(laptop, cut):
+    laptop.state_file.write_text(json.dumps({"version": 4, "cut": cut, "reactions": {"-2": KNOWN.as_json()}}))
+    assert laptop.load_state() == ({"-2": KNOWN}, None)
+
+
+async def test_a_message_read_while_fresh_is_read_until_it_is_two_weeks_old_and_then_never():
     client, state = FakeClient(), {}
     add(client, client.add_channel(100, "G"), 12, 5, 1)
     await search(client, state)
-    assert (await search(client, state, now=ago(days=-10))).stats.history_read == 3  # 12 days old at the last check
-    assert (await search(client, state, now=ago(days=-20))).stats.history_read == 1  # only the last one was fresh then
+    # On day 10 all three were last read while fresh. By day 20 only the youngest was: it was 11 days old then.
+    costs = [(await search(client, state, now=ago(days=-day))).stats.history_read for day in (10, 20, 30)]
+    assert costs == [3, 1, 0]
 
 
-async def test_the_date_of_the_check_moves_when_the_last_read_message_is_gone():
-    """The newest message is too fresh for this search, and everything before it was read."""
+async def test_what_was_read_is_remembered_by_age_and_the_messages_too_young_are_left_as_they_were():
     client, state = FakeClient(), {}
     chat = client.add_channel(100, "G")
-    ids = add(client, chat, 9, 8)
+    ids = add(client, chat, 30, 9, 8, 3)
     await search(client, state)
-    client.chat_of(chat).messages.pop(ids[1])
-    add(client, chat, 0)
-    later = ago(days=-5)
-    await search(client, state, now=later, retention=7)
-    assert list(state.values()) == [ChatReactions(read=[(ids[0], ids[1])], checked_on=later)]
+    assert list(state.values()) == [ChatReactions([(1, 1)], [(2, 4, NOW)], set(), NOW)]
+    client.chat_of(chat).messages.pop(ids[0])
+    later = ago(days=-5.5)  # they are 14.5, 13.5 and 8.5 days old now, and the last one is not read
+    await search(client, state, now=later, retention=10)
+    assert list(state.values()) == [ChatReactions([(1, 2)], [(3, 3, later), (4, 4, NOW)], set(), later)]
 
 
 # --- a file that cannot be written ------------------------------------------------
@@ -150,22 +184,22 @@ async def test_a_file_busy_for_a_moment_does_not_end_the_search(laptop, monkeypa
     for n in range(3):
         add(client, client.add_channel(100 + n, f"G{n}"), 3)
 
-    def busy(self, state):
+    def busy(self, state, cut):
         tries.append(len(state))
         if len(tries) in (1, 3):
             raise PermissionError(13, "busy")
-        plain(self, state)
+        plain(self, state, cut)
 
     monkeypatch.setattr(Home, "save_state", busy)
     assert await run_sweep(client, ScriptedUI(retention=0), laptop) == 0
-    assert len(tries) > 3 and tries[-1] == 3 and len(laptop.load_state()) == 3
+    assert len(tries) > 3 and tries[-1] == 3 and len(laptop.load_state()[0]) == 3
 
 
 async def test_a_file_that_cannot_be_written_at_all_is_an_error(laptop, monkeypatch):
     client = FakeClient()
     add(client, client.add_channel(100, "G"), 3)
 
-    def refused(self, state):
+    def refused(self, state, cut):
         raise PermissionError(13, "read-only")
 
     monkeypatch.setattr(Home, "save_state", refused)
@@ -266,7 +300,7 @@ async def test_a_flood_wait_that_ends_the_search_keeps_the_chats_before_it(lapto
     tries = failing_history(client, errors.FloodWaitError(request=None, capture=1), only=second)
     with pytest.raises(errors.FloodWaitError):
         await run_sweep(client, ScriptedUI(retention=0), laptop)
-    assert len(tries) == 11 and [known.read for known in laptop.load_state().values()] == [[(1, last)]]
+    assert len(tries) == 11 and [(k.read, k.fresh) for k in laptop.load_state()[0].values()] == [([(1, 1)], [(last, last, NOW)])]
 
 
 async def test_a_refused_ordinary_group_still_ends_the_search():

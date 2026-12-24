@@ -32,10 +32,13 @@ class SilentWaits(logging.Handler):
 
 
 class Counting:
-    """The client as it is, plus a count of the messages the reaction search was given: read before or new."""
+    """The client as it is, plus a count of the messages the reaction search was given: read before or new.
+
+    One message of every stretch that is jumped over counts as read before: it is how the search finds it.
+    """
 
     def __init__(self, client, known):
-        self._client, self._read, self.again, self.new = client, copy.deepcopy(known), 0, 0
+        self._client, self._known, self.again, self.new = client, copy.deepcopy(known), 0, 0
 
     def __getattr__(self, name):
         return getattr(self._client, name)
@@ -45,10 +48,10 @@ class Counting:
 
     async def iter_messages(self, *args, **kwargs):
         async for msg in self._client.iter_messages(*args, **kwargs):
-            if self._read.start_of_read(msg.id) is None:
-                self.new += 1
-            else:
+            if self._known.is_fresh(msg.id) or self._known.not_due(msg.id, None):
                 self.again += 1
+            else:
+                self.new += 1
             yield msg
 
 
@@ -78,7 +81,7 @@ async def measure(client, ui, home, *, stopper=None) -> int:
     try:
         plan = await cleanup.build_plan(
             client, (await client.get_me()).id, Policy(), retention_days=0, now=datetime.now(timezone.utc),
-            reaction_state=home.load_state(), progress=lambda p: ui.progress(app.scan_line(p)),
+            reaction_state=home.load_state()[0], progress=lambda p: ui.progress(app.scan_line(p)),
         )
     finally:
         ui.progress(None)
